@@ -172,7 +172,8 @@
     if(!image || segmentationBusy) return;
     const token=++segmentationToken;
     segmentationBusy=true;
-    setBackgroundStatus("Loading person cutout…");
+    setBackgroundStatus("Loading person cutout model…");
+    let result=null;
     try{
       if(!window.__pbVisionPromise){
         window.__pbVisionPromise=import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs");
@@ -191,66 +192,68 @@
           },
           runningMode:"IMAGE",
           outputCategoryMask:true,
-          outputConfidenceMasks:false
+          outputConfidenceMasks:true
         });
       }
 
-      setBackgroundStatus("Cutting out person…");
-      const result=segmentation.segment(image);
+      setBackgroundStatus("Detecting person and refining edges…");
+      result=segmentation.segment(image);
       if(token!==segmentationToken || !image) return;
 
-      const mask=result.categoryMask;
-      if(!mask) throw new Error("No person mask returned");
+      const categoryMask=result.categoryMask;
+      const confidenceMasks=result.confidenceMasks||[];
+      // Selfie Segmenter labels are background=0 and person=1.
+      // Prefer the person's float confidence map for soft, anti-aliased edges.
+      const personConfidence=confidenceMasks.length>1?confidenceMasks[1]:confidenceMasks[0];
+      const sourceMask=personConfidence||categoryMask;
+      if(!sourceMask) throw new Error("No person mask returned");
 
-      const mw=mask.width, mh=mask.height;
-      const values=mask.getAsUint8Array();
+      const mw=sourceMask.width, mh=sourceMask.height;
+      const confidenceValues=personConfidence?personConfidence.getAsFloat32Array():null;
+      const categoryValues=!personConfidence&&categoryMask?categoryMask.getAsUint8Array():null;
       const mc=document.createElement("canvas");
       mc.width=mw; mc.height=mh;
-      const mx=mc.getContext("2d");
+      const mx=mc.getContext("2d",{willReadFrequently:true});
       const md=mx.createImageData(mw,mh);
       const out=md.data;
 
-      // SelfieSegmenter category 0 = background, 1 = person.
-      // Convert the person category into alpha so compositing is reliable.
-      for(let i=0,p=0;i<values.length;i++,p+=4){
-        const person=values[i]===1;
-        const x=i%mw, y=Math.floor(i/mw);
-        let alpha=person?255:0;
-
-        // Soft 1px-ish edge by looking at neighbouring category pixels.
-        if(!person){
-          let near=false;
-          for(let yy=-1;yy<=1&&!near;yy++){
-            for(let xx=-1;xx<=1;xx++){
-              const nx=x+xx, ny=y+yy;
-              if(nx>=0&&ny>=0&&nx<mw&&ny<mh&&values[ny*mw+nx]===1){near=true;break;}
-            }
-          }
-          if(near) alpha=95;
-        }
-        out[p]=255; out[p+1]=255; out[p+2]=255; out[p+3]=alpha;
+      // Convert confidence into a soft alpha ramp rather than a hard binary edge.
+      // The narrow smoothstep band reduces jagged hair/shoulder outlines.
+      for(let i=0,p=0;i<(confidenceValues||categoryValues).length;i++,p+=4){
+        let confidence=confidenceValues?confidenceValues[i]:(categoryValues[i]===1?1:0);
+        if(!Number.isFinite(confidence)) confidence=0;
+        confidence=Math.max(0,Math.min(1,confidence));
+        const t=Math.max(0,Math.min(1,(confidence-0.22)/(0.72-0.22)));
+        const alpha=t*t*(3-2*t);
+        out[p]=255; out[p+1]=255; out[p+2]=255; out[p+3]=Math.round(alpha*255);
       }
       mx.putImageData(md,0,0);
 
-      maskCanvas=mc;
+      // A very small blur smooths pixel stair-steps without noticeably softening
+      // the person. Keep the mask itself at model resolution for efficient redraws.
+      const softened=document.createElement("canvas");
+      softened.width=mw; softened.height=mh;
+      const sx=softened.getContext("2d");
+      sx.filter="blur(0.45px)";
+      sx.drawImage(mc,0,0);
+      sx.filter="none";
+
+      maskCanvas=softened;
       maskCanvas.__ready=true;
       const compare=document.getElementById("compareEnhanceBtn");
       if(compare) compare.disabled=false;
-      maskCanvas.__mw=mw;
-      maskCanvas.__mh=mh;
       segmentationBusy=false;
-      setBackgroundStatus("✓ Background removed • choose a background color.");
+      setBackgroundStatus("✓ Background removed • soft edges refined • choose a background color.");
       render();
-
-      if(mask.close) mask.close();
     }catch(err){
       console.error("PrintBhejo passport cutout:",err);
       segmentationBusy=false;
       maskCanvas=null;
       whiteBackground=false;
-      
-      setBackgroundStatus("Cutout failed — original photo kept");
+      setBackgroundStatus("Background removal failed — original photo kept. Try a clear, front-facing photo.");
       render();
+    }finally{
+      if(result && typeof result.close==="function") result.close();
     }
   }
 
