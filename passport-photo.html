@@ -200,17 +200,13 @@
       result=segmentation.segment(image);
       if(token!==segmentationToken || !image) return;
 
+      // Use the categorical mask as the reliable source of person labels.
+      // Confidence-mask ordering can vary by model/output and may invert the cutout.
       const categoryMask=result.categoryMask;
-      const confidenceMasks=result.confidenceMasks||[];
-      // Selfie Segmenter labels are background=0 and person=1.
-      // Prefer the person's float confidence map for soft, anti-aliased edges.
-      const personConfidence=confidenceMasks.length>1?confidenceMasks[1]:confidenceMasks[0];
-      const sourceMask=personConfidence||categoryMask;
-      if(!sourceMask) throw new Error("No person mask returned");
+      if(!categoryMask) throw new Error("No person category mask returned");
 
-      const mw=sourceMask.width, mh=sourceMask.height;
-      const confidenceValues=personConfidence?personConfidence.getAsFloat32Array():null;
-      const categoryValues=!personConfidence&&categoryMask?categoryMask.getAsUint8Array():null;
+      const mw=categoryMask.width, mh=categoryMask.height;
+      const categoryValues=categoryMask.getAsUint8Array();
       const mc=document.createElement("canvas");
       mc.width=mw; mc.height=mh;
       const mx=mc.getContext("2d",{willReadFrequently:true});
@@ -219,13 +215,10 @@
 
       // Convert confidence into a soft alpha ramp rather than a hard binary edge.
       // The narrow smoothstep band reduces jagged hair/shoulder outlines.
-      for(let i=0,p=0;i<(confidenceValues||categoryValues).length;i++,p+=4){
-        let confidence=confidenceValues?confidenceValues[i]:(categoryValues[i]===1?1:0);
-        if(!Number.isFinite(confidence)) confidence=0;
-        confidence=Math.max(0,Math.min(1,confidence));
-        const t=Math.max(0,Math.min(1,(confidence-0.22)/(0.72-0.22)));
-        const alpha=t*t*(3-2*t);
-        out[p]=255; out[p+1]=255; out[p+2]=255; out[p+3]=Math.round(alpha*255);
+      for(let i=0,p=0;i<categoryValues.length;i++,p+=4){
+        // Selfie Segmenter category IDs: background=0, person=1.
+        out[p]=255; out[p+1]=255; out[p+2]=255;
+        out[p+3]=categoryValues[i]===1?255:0;
       }
       mx.putImageData(md,0,0);
 
