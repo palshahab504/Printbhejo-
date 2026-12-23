@@ -207,18 +207,36 @@
 
       const mw=categoryMask.width, mh=categoryMask.height;
       const categoryValues=categoryMask.getAsUint8Array();
+
+      // Infer the foreground label from the central portrait area instead of
+      // assuming a fixed class index. This avoids an inverted/all-white cutout
+      // when a model exposes class labels in a different order.
+      const classCounts=new Map(), centerCounts=new Map();
+      const cx0=Math.floor(mw*0.25), cx1=Math.ceil(mw*0.75);
+      const cy0=Math.floor(mh*0.12), cy1=Math.ceil(mh*0.88);
+      for(let y=0;y<mh;y++){
+        for(let x=0;x<mw;x++){
+          const value=categoryValues[y*mw+x];
+          classCounts.set(value,(classCounts.get(value)||0)+1);
+          if(x>=cx0&&x<cx1&&y>=cy0&&y<cy1)
+            centerCounts.set(value,(centerCounts.get(value)||0)+1);
+        }
+      }
+      if(classCounts.size<2) throw new Error("Segmentation returned a single class; no person boundary detected");
+      let personLabel=null, centerBest=-1;
+      for(const [label,total] of centerCounts){
+        if(total>centerBest){centerBest=total;personLabel=label;}
+      }
+      if(personLabel===null) throw new Error("Could not identify the person region");
+
       const mc=document.createElement("canvas");
       mc.width=mw; mc.height=mh;
       const mx=mc.getContext("2d",{willReadFrequently:true});
       const md=mx.createImageData(mw,mh);
       const out=md.data;
-
-      // Convert confidence into a soft alpha ramp rather than a hard binary edge.
-      // The narrow smoothstep band reduces jagged hair/shoulder outlines.
       for(let i=0,p=0;i<categoryValues.length;i++,p+=4){
-        // Selfie Segmenter category IDs: background=0, person=1.
         out[p]=255; out[p+1]=255; out[p+2]=255;
-        out[p+3]=categoryValues[i]===1?255:0;
+        out[p+3]=categoryValues[i]===personLabel?255:0;
       }
       mx.putImageData(md,0,0);
 
