@@ -305,8 +305,6 @@
       image=img; maskCanvas=null; segmentationToken++; segmentationBusy=false;
       upload.hidden=true; editor.hidden=false; zoom.value="1";
       whiteBackground=false;
-      const toggle=document.getElementById("whiteBgToggle");
-      if(toggle)toggle.checked=false;
       setBackgroundStatus("Photo loaded • tap AI Enhance Photo to remove the background.");
       render();
     }; img.onerror=()=>alert("Photo could not be loaded."); img.src=reader.result; };
@@ -359,7 +357,7 @@
     }
   });
   document.getElementById("changePhoto")?.addEventListener("click",()=>input.click());
-  document.getElementById("resetBtn")?.addEventListener("click",()=>{segmentationToken++;segmentationBusy=false;maskCanvas=null;image=null;input.value="";activeFilter="original";whiteBackground=false;if(document.getElementById("whiteBgToggle"))document.getElementById("whiteBgToggle").checked=false;setBackgroundStatus("Choose AI Enhance Photo to remove the background and improve lighting.");document.querySelectorAll(".filter-button").forEach(x=>x.classList.toggle("active",x.dataset.filter==="original"));editor.hidden=true;upload.hidden=false;});
+  document.getElementById("resetBtn")?.addEventListener("click",()=>{segmentationToken++;segmentationBusy=false;maskCanvas=null;image=null;input.value="";activeFilter="original";whiteBackground=false;setBackgroundStatus("Choose AI Enhance Photo to remove the background and improve lighting.");document.querySelectorAll(".filter-button").forEach(x=>x.classList.toggle("active",x.dataset.filter==="original"));editor.hidden=true;upload.hidden=false;});
   document.getElementById("downloadBtn")?.addEventListener("click",()=>{if(!image)return;const a=document.createElement("a");a.download="printbhejo-passport-photos-"+count+".jpg";a.href=sheet.toDataURL("image/jpeg",.94);a.click();});
   document.getElementById("printBtn")?.addEventListener("click",()=>{if(!image)return;const w=window.open("","_blank");if(!w){alert("Please allow pop-ups to print.");return;}w.document.write('<html><head><title>PrintBhejo Passport Photos</title><style>@page{size:A4;margin:0}html,body{margin:0}img{width:210mm;height:297mm;display:block}</style></head><body><img src="'+sheet.toDataURL("image/jpeg",.94)+'"></body></html>');w.document.close();w.onload=()=>{w.focus();w.print();};});
 })();
