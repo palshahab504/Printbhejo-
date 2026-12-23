@@ -45,7 +45,23 @@
 <div class="preview-title">Photo preview</div>
 <div class="photo-preview-frame"><canvas id="previewCanvas"></canvas></div>
 <div class="zoom-row"><span>Zoom</span><input id="zoomRange" type="range" min="1" max="2.5" step="0.01" value="1"></div>
-<div class="background-block"><label class="toggle-control"><input id="whiteBgToggle" type="checkbox"><span>Remove background → White</span></label><small id="backgroundStatus">AI person cutout • white background</small></div>
+<div class="background-block">
+<button id="aiEnhanceBtn" class="primary-button" type="button">✨ AI Enhance Photo</button>
+<div class="background-colors" role="group" aria-label="Background color">
+<span class="control-label">Background color</span>
+<div class="filter-row">
+<button class="bg-color-button active" data-bg="#ffffff" type="button">White</button>
+<button class="bg-color-button" data-bg="#1686d9" type="button">Blue</button>
+<button class="bg-color-button" data-bg="#e53935" type="button">Red</button>
+<button class="bg-color-button" data-bg="#22a06b" type="button">Green</button>
+<button class="bg-color-button" data-bg="#f4d9b5" type="button">Cream</button>
+<button class="bg-color-button" data-bg="#d8dce5" type="button">Grey</button>
+<button class="bg-color-button" data-bg="#f5c542" type="button">Yellow</button>
+<button class="bg-color-button" data-bg="#000000" type="button">Black</button>
+</div>
+</div>
+<small id="backgroundStatus">Choose AI Enhance Photo to remove the background and improve lighting.</small>
+</div>
 <div class="filter-block"><span class="control-label">Enhance photo</span>
 <div class="filter-row">
 <button class="filter-button active" data-filter="original" type="button">Original</button>
@@ -96,7 +112,7 @@
   const countLabel = document.getElementById("countLabel");
   if (!input || !upload || !editor || !preview || !sheet || !zoom) return;
 
-  let image = null, count = 4, activeFilter = "original", whiteBackground = false;
+  let image = null, count = 4, activeFilter = "original", whiteBackground = false, backgroundColor = "#ffffff";
   let maskCanvas = null, segmentation = null, segmentationBusy = false, segmentationToken = 0;
   const PW=413, PH=531, A4W=2480, A4H=3508;
 
@@ -104,7 +120,7 @@
     if(!image) return;
     canvas.width=w; canvas.height=h;
     const ctx=canvas.getContext("2d");
-    ctx.fillStyle="#fff"; ctx.fillRect(0,0,w,h);
+    ctx.fillStyle=whiteBackground?backgroundColor:"#fff"; ctx.fillRect(0,0,w,h);
     const filters={original:"none",auto:"brightness(1.08) contrast(1.12) saturate(1.05)",bright:"brightness(1.18) contrast(1.03)",natural:"brightness(1.04) contrast(1.05) saturate(1.03)",sharp:"contrast(1.14) saturate(1.04)",bw:"grayscale(1) contrast(1.08)",warm:"brightness(1.05) saturate(1.12) sepia(.12)",cool:"brightness(1.04) saturate(.98) hue-rotate(-8deg)"};
     const target=w/h, source=image.width/image.height, z=Math.max(1,Number(zoom.value)||1);
     let sw,sh,sx,sy;
@@ -225,8 +241,7 @@
       segmentationBusy=false;
       maskCanvas=null;
       whiteBackground=false;
-      const toggle=document.getElementById("whiteBgToggle");
-      if(toggle) toggle.checked=false;
+      
       setBackgroundStatus("Cutout failed — original photo kept");
       render();
     }
@@ -272,8 +287,7 @@
       image=img; maskCanvas=null; segmentationToken++; segmentationBusy=false;
       upload.hidden=true; editor.hidden=false; zoom.value="1";
       whiteBackground=false;
-      const toggle=document.getElementById("whiteBgToggle");
-      if(toggle)toggle.checked=false;
+      
       setBackgroundStatus("✓ Background removed in Editor • white background ready");
       render();
       URL.revokeObjectURL(url);
@@ -293,7 +307,7 @@
       whiteBackground=false;
       const toggle=document.getElementById("whiteBgToggle");
       if(toggle)toggle.checked=false;
-      setBackgroundStatus("Photo loaded • use Editor → Remove Background for clean white background");
+      setBackgroundStatus("Photo loaded • tap AI Enhance Photo to remove the background.");
       render();
     }; img.onerror=()=>alert("Photo could not be loaded."); img.src=reader.result; };
     reader.onerror=()=>alert("Could not read the photo.");
@@ -308,16 +322,29 @@
   document.querySelectorAll(".filter-button").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll(".filter-button").forEach(x=>x.classList.remove("active"));b.classList.add("active");activeFilter=b.dataset.filter||"original";render();}));
   document.querySelectorAll(".count-button").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll(".count-button").forEach(x=>x.classList.remove("active"));b.classList.add("active");count=Number(b.dataset.count)||4;render();}));
   zoom.addEventListener("input",render);
-  document.getElementById("whiteBgToggle")?.addEventListener("change",e=>{
-    whiteBackground=e.target.checked;
-    if(whiteBackground){
-      if(maskCanvas?.__ready) render();
-      else prepareCutout();
-    }else{
-      setBackgroundStatus("Original background");
-      render();
+  document.getElementById("aiEnhanceBtn")?.addEventListener("click",async()=>{
+    if(!image || segmentationBusy) return;
+    activeFilter="auto";
+    document.querySelectorAll(".filter-button").forEach(x=>x.classList.toggle("active",x.dataset.filter==="auto"));
+    whiteBackground=true;
+    render();
+    const btn=document.getElementById("aiEnhanceBtn");
+    btn.disabled=true;
+    btn.textContent="Preparing photo…";
+    try{
+      if(maskCanvas?.__ready){render();setBackgroundStatus("✓ Photo enhanced • background removed");}
+      else await prepareCutout();
+    }finally{
+      btn.disabled=false;
+      btn.textContent="✨ AI Enhance Photo";
     }
   });
+  document.querySelectorAll(".bg-color-button").forEach(btn=>btn.addEventListener("click",()=>{
+    document.querySelectorAll(".bg-color-button").forEach(x=>x.classList.remove("active"));
+    btn.classList.add("active");
+    backgroundColor=btn.dataset.bg||"#ffffff";
+    if(maskCanvas?.__ready){whiteBackground=true;render();}
+  }));
   document.getElementById("copyPhotoBtn")?.addEventListener("click",async()=>{
     if(!image)return;
     try{
@@ -332,7 +359,7 @@
     }
   });
   document.getElementById("changePhoto")?.addEventListener("click",()=>input.click());
-  document.getElementById("resetBtn")?.addEventListener("click",()=>{segmentationToken++;segmentationBusy=false;maskCanvas=null;image=null;input.value="";activeFilter="original";whiteBackground=false;if(document.getElementById("whiteBgToggle"))document.getElementById("whiteBgToggle").checked=false;setBackgroundStatus("AI person cutout • white background");document.querySelectorAll(".filter-button").forEach(x=>x.classList.toggle("active",x.dataset.filter==="original"));editor.hidden=true;upload.hidden=false;});
+  document.getElementById("resetBtn")?.addEventListener("click",()=>{segmentationToken++;segmentationBusy=false;maskCanvas=null;image=null;input.value="";activeFilter="original";whiteBackground=false;if(document.getElementById("whiteBgToggle"))document.getElementById("whiteBgToggle").checked=false;setBackgroundStatus("Choose AI Enhance Photo to remove the background and improve lighting.");document.querySelectorAll(".filter-button").forEach(x=>x.classList.toggle("active",x.dataset.filter==="original"));editor.hidden=true;upload.hidden=false;});
   document.getElementById("downloadBtn")?.addEventListener("click",()=>{if(!image)return;const a=document.createElement("a");a.download="printbhejo-passport-photos-"+count+".jpg";a.href=sheet.toDataURL("image/jpeg",.94);a.click();});
   document.getElementById("printBtn")?.addEventListener("click",()=>{if(!image)return;const w=window.open("","_blank");if(!w){alert("Please allow pop-ups to print.");return;}w.document.write('<html><head><title>PrintBhejo Passport Photos</title><style>@page{size:A4;margin:0}html,body{margin:0}img{width:210mm;height:297mm;display:block}</style></head><body><img src="'+sheet.toDataURL("image/jpeg",.94)+'"></body></html>');w.document.close();w.onload=()=>{w.focus();w.print();};});
 })();
