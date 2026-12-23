@@ -28,7 +28,7 @@
 <div id="uploadPanel" class="upload-panel">
 <div class="upload-icon" aria-hidden="true">📸</div>
 <h2>Upload your photo</h2>
-<p>Choose a clear front-facing photo. Processing happens in your browser.</p>
+<p>Choose a clear front-facing photo. Your photo is processed by Cloudflare and is not saved by PrintBhejo.</p>
 <label class="upload-button" for="photoInput">Choose Photo</label>
 <input id="photoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>
 <p class="upload-hint">JPG, PNG or WebP</p>
@@ -115,7 +115,7 @@
   if (!input || !upload || !editor || !preview || !sheet || !zoom) return;
 
   let image = null, count = 4, activeFilter = "original", whiteBackground = false, backgroundColor = "#ffffff", showOriginal = false;
-  let maskCanvas = null, segmentation = null, segmentationBusy = false, segmentationToken = 0;
+  let cutoutCanvas = null, cutoutBusy = false, cutoutToken = 0;
   const PW=413, PH=531, A4W=2480, A4H=3508;
 
   function draw(canvas,w,h){
@@ -130,8 +130,8 @@
     const cropX=Math.max(0,sx), cropY=Math.max(0,sy);
     const cropW=Math.min(sw,image.width-cropX), cropH=Math.min(sh,image.height-cropY);
 
-    // Before segmentation is ready (or while showing Before), show the source.
-    if(!whiteBackground || !maskCanvas || showOriginal){
+    // Show the original until the transparent cutout is ready.
+    if(!whiteBackground || !cutoutCanvas || showOriginal){
       ctx.fillStyle="#fff";
       ctx.fillRect(0,0,w,h);
       ctx.filter=filters[activeFilter]||"none";
@@ -140,27 +140,12 @@
       return;
     }
 
-    // Build the person layer on transparency first. This is important:
-    // drawing the source photo underneath would leave its old background visible.
+    // Composite the returned transparent PNG over the selected background.
     ctx.fillStyle=backgroundColor;
     ctx.fillRect(0,0,w,h);
-    const foreground=document.createElement("canvas");
-    foreground.width=w; foreground.height=h;
-    const fg=foreground.getContext("2d");
-    fg.filter=filters[activeFilter]||"none";
-    fg.drawImage(image,cropX,cropY,cropW,cropH,0,0,w,h);
-    fg.filter="none";
-
-    const alpha=document.createElement("canvas");
-    alpha.width=w; alpha.height=h;
-    const ac=alpha.getContext("2d");
-    const scaleX=maskCanvas.width/image.width, scaleY=maskCanvas.height/image.height;
-    ac.imageSmoothingEnabled=true;
-    ac.drawImage(maskCanvas,cropX*scaleX,cropY*scaleY,cropW*scaleX,cropH*scaleY,0,0,w,h);
-    fg.globalCompositeOperation="destination-in";
-    fg.drawImage(alpha,0,0);
-    fg.globalCompositeOperation="source-over";
-    ctx.drawImage(foreground,0,0);
+    ctx.filter=filters[activeFilter]||"none";
+    ctx.drawImage(cutoutCanvas,cropX,cropY,cropW,cropH,0,0,w,h);
+    ctx.filter="none";
   }
 
   function setBackgroundStatus(message){
@@ -169,102 +154,52 @@
   }
 
   async function prepareCutout(){
-    if(!image || segmentationBusy) return;
-    const token=++segmentationToken;
-    segmentationBusy=true;
-    setBackgroundStatus("Loading person cutout model…");
-    let result=null;
+    if(!image || cutoutBusy) return;
+    const token=++cutoutToken;
+    cutoutBusy=true;
+    setBackgroundStatus("Preparing photo for background removal…");
     try{
-      if(!window.__pbVisionPromise){
-        window.__pbVisionPromise=import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs");
-      }
-      const vision=await window.__pbVisionPromise;
-      if(token!==segmentationToken || !image) return;
+      const source=document.createElement("canvas");
+      source.width=image.naturalWidth||image.width;
+      source.height=image.naturalHeight||image.height;
+      source.getContext("2d").drawImage(image,0,0);
+      const blob=await new Promise(resolve=>source.toBlob(resolve,"image/jpeg",0.94));
+      if(!blob) throw new Error("Could not prepare photo");
+      if(blob.size>10*1024*1024) throw new Error("Photo is larger than 10 MB");
+      if(token!==cutoutToken || !image) return;
 
-      if(!segmentation){
-        const fileset=await vision.FilesetResolver.forVisionTasks(
-          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm"
-        );
-        segmentation=await vision.ImageSegmenter.createFromOptions(fileset,{
-          baseOptions:{
-            modelAssetPath:"https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite",
-            delegate:"CPU"
-          },
-          runningMode:"IMAGE",
-          outputCategoryMask:true,
-          outputConfidenceMasks:true
-        });
-      }
-
-      setBackgroundStatus("Detecting person and refining edges…");
-      result=segmentation.segment(image);
-      if(token!==segmentationToken || !image) return;
-
-      // Use the categorical mask as the reliable source of person labels.
-      // Confidence-mask ordering can vary by model/output and may invert the cutout.
-      const categoryMask=result.categoryMask;
-      if(!categoryMask) throw new Error("No person category mask returned");
-
-      const mw=categoryMask.width, mh=categoryMask.height;
-      const categoryValues=categoryMask.getAsUint8Array();
-
-      // Infer the foreground label from the central portrait area instead of
-      // assuming a fixed class index. This avoids an inverted/all-white cutout
-      // when a model exposes class labels in a different order.
-      const classCounts=new Map(), centerCounts=new Map();
-      const cx0=Math.floor(mw*0.25), cx1=Math.ceil(mw*0.75);
-      const cy0=Math.floor(mh*0.12), cy1=Math.ceil(mh*0.88);
-      for(let y=0;y<mh;y++){
-        for(let x=0;x<mw;x++){
-          const value=categoryValues[y*mw+x];
-          classCounts.set(value,(classCounts.get(value)||0)+1);
-          if(x>=cx0&&x<cx1&&y>=cy0&&y<cy1)
-            centerCounts.set(value,(centerCounts.get(value)||0)+1);
-        }
-      }
-      if(classCounts.size<2) throw new Error("Segmentation returned a single class; no person boundary detected");
-      let personLabel=null, centerBest=-1;
-      for(const [label,total] of centerCounts){
-        if(total>centerBest){centerBest=total;personLabel=label;}
-      }
-      if(personLabel===null) throw new Error("Could not identify the person region");
-
-      const mc=document.createElement("canvas");
-      mc.width=mw; mc.height=mh;
-      const mx=mc.getContext("2d",{willReadFrequently:true});
-      const md=mx.createImageData(mw,mh);
-      const out=md.data;
-      for(let i=0,p=0;i<categoryValues.length;i++,p+=4){
-        out[p]=255; out[p+1]=255; out[p+2]=255;
-        out[p+3]=categoryValues[i]===personLabel?255:0;
-      }
-      mx.putImageData(md,0,0);
-
-      // A very small blur smooths pixel stair-steps without noticeably softening
-      // the person. Keep the mask itself at model resolution for efficient redraws.
-      const softened=document.createElement("canvas");
-      softened.width=mw; softened.height=mh;
-      const sx=softened.getContext("2d");
-      sx.filter="blur(0.45px)";
-      sx.drawImage(mc,0,0);
-      sx.filter="none";
-
-      maskCanvas=softened;
-      maskCanvas.__ready=true;
+      setBackgroundStatus("Removing background…");
+      const response=await fetch("/api/remove-bg",{
+        method:"POST",
+        headers:{"Content-Type":"image/jpeg"},
+        body:blob,
+        cache:"no-store"
+      });
+      if(!response.ok) throw new Error("Background removal service unavailable");
+      const contentType=response.headers.get("Content-Type")||"";
+      if(!contentType.toLowerCase().includes("image/png")) throw new Error("Invalid cutout response");
+      const resultBlob=await response.blob();
+      const bitmap=await createImageBitmap(resultBlob);
+      if(token!==cutoutToken || !image){bitmap.close();return;}
+      const canvas=document.createElement("canvas");
+      canvas.width=bitmap.width;
+      canvas.height=bitmap.height;
+      canvas.getContext("2d").drawImage(bitmap,0,0);
+      bitmap.close();
+      cutoutCanvas=canvas;
+      cutoutCanvas.__ready=true;
       const compare=document.getElementById("compareEnhanceBtn");
       if(compare) compare.disabled=false;
-      segmentationBusy=false;
       setBackgroundStatus("✓ Background removed • soft edges refined • choose a background color.");
       render();
     }catch(err){
       console.error("PrintBhejo passport cutout:",err);
-      segmentationBusy=false;
-      maskCanvas=null;
+      cutoutCanvas=null;
       whiteBackground=false;
       setBackgroundStatus("Background removal failed — original photo kept. Try a clear, front-facing photo.");
       render();
     }finally{
-      if(result && typeof result.close==="function") result.close();
+      if(token===cutoutToken) cutoutBusy=false;
     }
   }
 
@@ -305,7 +240,7 @@
       const url=URL.createObjectURL(record.blob);
       const img=new Image();
       await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=url;});
-      image=img; maskCanvas=null; segmentationToken++; segmentationBusy=false;
+      image=img; cutoutCanvas=null; cutoutToken++; cutoutBusy=false;
       upload.hidden=true; editor.hidden=false; zoom.value="1";
       whiteBackground=false;
       
@@ -323,7 +258,7 @@
     if(!file || !/^image\/(jpeg|png|webp)$/.test(file.type)){ alert("Please select a JPG, PNG or WebP photo."); return; }
     const reader=new FileReader();
     reader.onload=()=>{ const img=new Image(); img.onload=()=>{
-      image=img; maskCanvas=null; segmentationToken++; segmentationBusy=false;
+      image=img; cutoutCanvas=null; cutoutToken++; cutoutBusy=false;
       upload.hidden=true; editor.hidden=false; zoom.value="1";
       whiteBackground=false;
       setBackgroundStatus("Photo loaded • ready to remove the background.");
@@ -342,7 +277,7 @@
   document.querySelectorAll(".count-button").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll(".count-button").forEach(x=>x.classList.remove("active"));b.classList.add("active");count=Number(b.dataset.count)||4;render();}));
   zoom.addEventListener("input",render);
   document.getElementById("aiEnhanceBtn")?.addEventListener("click",async()=>{
-    if(!image || segmentationBusy) return;
+    if(!image || cutoutBusy) return;
     activeFilter="auto";
     document.querySelectorAll(".filter-button").forEach(x=>x.classList.toggle("active",x.dataset.filter==="auto"));
     whiteBackground=true;
@@ -352,7 +287,7 @@
     btn.disabled=true;
     btn.textContent="Removing background…";
     try{
-      if(maskCanvas?.__ready){render();setBackgroundStatus("✓ Background removed • choose a background color.");}
+      if(cutoutCanvas?.__ready){render();setBackgroundStatus("✓ Background removed • choose a background color.");}
       else await prepareCutout();
     }finally{
       btn.disabled=false;
@@ -365,15 +300,15 @@
     backgroundColor=btn.dataset.bg||"#ffffff";
     const custom=document.getElementById("customBgColor");
     if(custom)custom.value=backgroundColor;
-    if(maskCanvas?.__ready){whiteBackground=true;showOriginal=false;render();}
+    if(cutoutCanvas?.__ready){whiteBackground=true;showOriginal=false;render();}
   }));
   document.getElementById("customBgColor")?.addEventListener("input",e=>{
     backgroundColor=e.target.value||"#ffffff";
     document.querySelectorAll(".bg-color-button").forEach(x=>x.classList.toggle("active",x.dataset.bg===backgroundColor));
-    if(maskCanvas?.__ready){whiteBackground=true;showOriginal=false;render();}
+    if(cutoutCanvas?.__ready){whiteBackground=true;showOriginal=false;render();}
   });
   document.getElementById("compareEnhanceBtn")?.addEventListener("click",()=>{
-    if(!maskCanvas?.__ready)return;
+    if(!cutoutCanvas?.__ready)return;
     showOriginal=!showOriginal;
     const btn=document.getElementById("compareEnhanceBtn");
     btn.textContent=showOriginal?"Show After":"Show Before";
@@ -393,7 +328,7 @@
     }
   });
   document.getElementById("changePhoto")?.addEventListener("click",()=>input.click());
-  document.getElementById("resetBtn")?.addEventListener("click",()=>{segmentationToken++;segmentationBusy=false;maskCanvas=null;image=null;input.value="";activeFilter="original";whiteBackground=false;showOriginal=false;document.getElementById("compareEnhanceBtn").disabled=true;document.getElementById("compareEnhanceBtn").textContent="Show Before";setBackgroundStatus("Choose Remove Background to cut out the person from the photo.");document.querySelectorAll(".filter-button").forEach(x=>x.classList.toggle("active",x.dataset.filter==="original"));editor.hidden=true;upload.hidden=false;});
+  document.getElementById("resetBtn")?.addEventListener("click",()=>{cutoutToken++;cutoutBusy=false;cutoutCanvas=null;image=null;input.value="";activeFilter="original";whiteBackground=false;showOriginal=false;document.getElementById("compareEnhanceBtn").disabled=true;document.getElementById("compareEnhanceBtn").textContent="Show Before";setBackgroundStatus("Choose Remove Background to cut out the person from the photo.");document.querySelectorAll(".filter-button").forEach(x=>x.classList.toggle("active",x.dataset.filter==="original"));editor.hidden=true;upload.hidden=false;});
   document.getElementById("downloadBtn")?.addEventListener("click",()=>{if(!image)return;const a=document.createElement("a");a.download="printbhejo-passport-photos-"+count+".jpg";a.href=sheet.toDataURL("image/jpeg",.94);a.click();});
   document.getElementById("printBtn")?.addEventListener("click",()=>{if(!image)return;const w=window.open("","_blank");if(!w){alert("Please allow pop-ups to print.");return;}w.document.write('<html><head><title>PrintBhejo Passport Photos</title><style>@page{size:A4;margin:0}html,body{margin:0}img{width:210mm;height:297mm;display:block}</style></head><body><img src="'+sheet.toDataURL("image/jpeg",.94)+'"></body></html>');w.document.close();w.onload=()=>{w.focus();w.print();};});
 })();
