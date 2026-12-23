@@ -122,42 +122,45 @@
     if(!image) return;
     canvas.width=w; canvas.height=h;
     const ctx=canvas.getContext("2d");
-    ctx.fillStyle=whiteBackground?backgroundColor:"#fff"; ctx.fillRect(0,0,w,h);
     const filters={original:"none",auto:"brightness(1.08) contrast(1.12) saturate(1.05)",bright:"brightness(1.18) contrast(1.03)",natural:"brightness(1.04) contrast(1.05) saturate(1.03)",sharp:"contrast(1.14) saturate(1.04)",bw:"grayscale(1) contrast(1.08)",warm:"brightness(1.05) saturate(1.12) sepia(.12)",cool:"brightness(1.04) saturate(.98) hue-rotate(-8deg)"};
     const target=w/h, source=image.width/image.height, z=Math.max(1,Number(zoom.value)||1);
     let sw,sh,sx,sy;
     if(source>target){ sh=image.height/z; sw=sh*target; sx=(image.width-sw)/2; sy=(image.height-sh)/2; }
     else { sw=image.width/z; sh=sw/target; sx=(image.width-sw)/2; sy=(image.height-sh)/2; }
-    ctx.filter=filters[activeFilter]||"none";
-    ctx.drawImage(image,Math.max(0,sx),Math.max(0,sy),Math.min(sw,image.width),Math.min(sh,image.height),0,0,w,h);
-    ctx.filter="none";
-    if(whiteBackground && maskCanvas && !showOriginal){
-      // Real person segmentation: keep the detected foreground and place it
-      // over a clean white canvas. Do not whiten pixels by color similarity.
-      const fg=document.createElement("canvas");
-      fg.width=w; fg.height=h;
-      const fctx=fg.getContext("2d");
-      fctx.filter=filters[activeFilter]||"none";
-      fctx.drawImage(image,Math.max(0,sx),Math.max(0,sy),Math.min(sw,image.width),Math.min(sh,image.height),0,0,w,h);
-      fctx.filter="none";
+    const cropX=Math.max(0,sx), cropY=Math.max(0,sy);
+    const cropW=Math.min(sw,image.width-cropX), cropH=Math.min(sh,image.height-cropY);
 
-      const mask=document.createElement("canvas");
-      mask.width=w; mask.height=h;
-      const mx=mask.getContext("2d");
-      const scaleX=maskCanvas.width/image.width, scaleY=maskCanvas.height/image.height;
-      mx.imageSmoothingEnabled=true;
-      mx.drawImage(maskCanvas,
-        Math.max(0,sx)*scaleX, Math.max(0,sy)*scaleY,
-        Math.min(sw,image.width)*scaleX, Math.min(sh,image.height)*scaleY,
-        0,0,w,h
-      );
-
-      // White is already painted on the destination. Keep only the person.
-      fctx.globalCompositeOperation="destination-in";
-      fctx.drawImage(mask,0,0);
-      fctx.globalCompositeOperation="source-over";
-      ctx.drawImage(fg,0,0);
+    // Before segmentation is ready (or while showing Before), show the source.
+    if(!whiteBackground || !maskCanvas || showOriginal){
+      ctx.fillStyle="#fff";
+      ctx.fillRect(0,0,w,h);
+      ctx.filter=filters[activeFilter]||"none";
+      ctx.drawImage(image,cropX,cropY,cropW,cropH,0,0,w,h);
+      ctx.filter="none";
+      return;
     }
+
+    // Build the person layer on transparency first. This is important:
+    // drawing the source photo underneath would leave its old background visible.
+    ctx.fillStyle=backgroundColor;
+    ctx.fillRect(0,0,w,h);
+    const foreground=document.createElement("canvas");
+    foreground.width=w; foreground.height=h;
+    const fg=foreground.getContext("2d");
+    fg.filter=filters[activeFilter]||"none";
+    fg.drawImage(image,cropX,cropY,cropW,cropH,0,0,w,h);
+    fg.filter="none";
+
+    const alpha=document.createElement("canvas");
+    alpha.width=w; alpha.height=h;
+    const ac=alpha.getContext("2d");
+    const scaleX=maskCanvas.width/image.width, scaleY=maskCanvas.height/image.height;
+    ac.imageSmoothingEnabled=true;
+    ac.drawImage(maskCanvas,cropX*scaleX,cropY*scaleY,cropW*scaleX,cropH*scaleY,0,0,w,h);
+    fg.globalCompositeOperation="destination-in";
+    fg.drawImage(alpha,0,0);
+    fg.globalCompositeOperation="source-over";
+    ctx.drawImage(foreground,0,0);
   }
 
   function setBackgroundStatus(message){
@@ -236,7 +239,7 @@
       maskCanvas.__mw=mw;
       maskCanvas.__mh=mh;
       segmentationBusy=false;
-      setBackgroundStatus("✓ Person cutout ready • white background");
+      setBackgroundStatus("✓ Background removed • choose a background color.");
       render();
 
       if(mask.close) mask.close();
@@ -309,7 +312,7 @@
       image=img; maskCanvas=null; segmentationToken++; segmentationBusy=false;
       upload.hidden=true; editor.hidden=false; zoom.value="1";
       whiteBackground=false;
-      setBackgroundStatus("Photo loaded • tap AI Enhance Photo to remove the background.");
+      setBackgroundStatus("Photo loaded • ready to remove the background.");
       render();
     }; img.onerror=()=>alert("Photo could not be loaded."); img.src=reader.result; };
     reader.onerror=()=>alert("Could not read the photo.");
@@ -333,13 +336,13 @@
     render();
     const btn=document.getElementById("aiEnhanceBtn");
     btn.disabled=true;
-    btn.textContent="Preparing photo…";
+    btn.textContent="Removing background…";
     try{
-      if(maskCanvas?.__ready){render();setBackgroundStatus("✓ Photo enhanced • background removed");}
+      if(maskCanvas?.__ready){render();setBackgroundStatus("✓ Background removed • choose a background color.");}
       else await prepareCutout();
     }finally{
       btn.disabled=false;
-      btn.textContent="✨ AI Enhance Photo";
+      btn.textContent="Remove Background";
     }
   });
   document.querySelectorAll(".bg-color-button").forEach(btn=>btn.addEventListener("click",()=>{
@@ -376,7 +379,7 @@
     }
   });
   document.getElementById("changePhoto")?.addEventListener("click",()=>input.click());
-  document.getElementById("resetBtn")?.addEventListener("click",()=>{segmentationToken++;segmentationBusy=false;maskCanvas=null;image=null;input.value="";activeFilter="original";whiteBackground=false;showOriginal=false;document.getElementById("compareEnhanceBtn").disabled=true;document.getElementById("compareEnhanceBtn").textContent="Show Before";setBackgroundStatus("Choose AI Enhance Photo to remove the background and improve lighting.");document.querySelectorAll(".filter-button").forEach(x=>x.classList.toggle("active",x.dataset.filter==="original"));editor.hidden=true;upload.hidden=false;});
+  document.getElementById("resetBtn")?.addEventListener("click",()=>{segmentationToken++;segmentationBusy=false;maskCanvas=null;image=null;input.value="";activeFilter="original";whiteBackground=false;showOriginal=false;document.getElementById("compareEnhanceBtn").disabled=true;document.getElementById("compareEnhanceBtn").textContent="Show Before";setBackgroundStatus("Choose Remove Background to cut out the person from the photo.");document.querySelectorAll(".filter-button").forEach(x=>x.classList.toggle("active",x.dataset.filter==="original"));editor.hidden=true;upload.hidden=false;});
   document.getElementById("downloadBtn")?.addEventListener("click",()=>{if(!image)return;const a=document.createElement("a");a.download="printbhejo-passport-photos-"+count+".jpg";a.href=sheet.toDataURL("image/jpeg",.94);a.click();});
   document.getElementById("printBtn")?.addEventListener("click",()=>{if(!image)return;const w=window.open("","_blank");if(!w){alert("Please allow pop-ups to print.");return;}w.document.write('<html><head><title>PrintBhejo Passport Photos</title><style>@page{size:A4;margin:0}html,body{margin:0}img{width:210mm;height:297mm;display:block}</style></head><body><img src="'+sheet.toDataURL("image/jpeg",.94)+'"></body></html>');w.document.close();w.onload=()=>{w.focus();w.print();};});
 })();
