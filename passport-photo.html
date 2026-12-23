@@ -60,6 +60,8 @@
 <button class="bg-color-button" data-bg="#000000" type="button">Black</button>
 </div>
 </div>
+<label class="custom-bg-label" for="customBgColor">Custom color <input id="customBgColor" type="color" value="#ffffff"></label>
+<button id="compareEnhanceBtn" class="secondary-button" type="button" disabled>Show Before</button>
 <small id="backgroundStatus">Choose AI Enhance Photo to remove the background and improve lighting.</small>
 </div>
 <div class="filter-block"><span class="control-label">Enhance photo</span>
@@ -112,7 +114,7 @@
   const countLabel = document.getElementById("countLabel");
   if (!input || !upload || !editor || !preview || !sheet || !zoom) return;
 
-  let image = null, count = 4, activeFilter = "original", whiteBackground = false, backgroundColor = "#ffffff";
+  let image = null, count = 4, activeFilter = "original", whiteBackground = false, backgroundColor = "#ffffff", showOriginal = false;
   let maskCanvas = null, segmentation = null, segmentationBusy = false, segmentationToken = 0;
   const PW=413, PH=531, A4W=2480, A4H=3508;
 
@@ -129,7 +131,7 @@
     ctx.filter=filters[activeFilter]||"none";
     ctx.drawImage(image,Math.max(0,sx),Math.max(0,sy),Math.min(sw,image.width),Math.min(sh,image.height),0,0,w,h);
     ctx.filter="none";
-    if(whiteBackground && maskCanvas){
+    if(whiteBackground && maskCanvas && !showOriginal){
       // Real person segmentation: keep the detected foreground and place it
       // over a clean white canvas. Do not whiten pixels by color similarity.
       const fg=document.createElement("canvas");
@@ -229,6 +231,8 @@
 
       maskCanvas=mc;
       maskCanvas.__ready=true;
+      const compare=document.getElementById("compareEnhanceBtn");
+      if(compare) compare.disabled=false;
       maskCanvas.__mw=mw;
       maskCanvas.__mh=mh;
       segmentationBusy=false;
@@ -325,6 +329,7 @@
     activeFilter="auto";
     document.querySelectorAll(".filter-button").forEach(x=>x.classList.toggle("active",x.dataset.filter==="auto"));
     whiteBackground=true;
+    showOriginal=false;
     render();
     const btn=document.getElementById("aiEnhanceBtn");
     btn.disabled=true;
@@ -341,8 +346,22 @@
     document.querySelectorAll(".bg-color-button").forEach(x=>x.classList.remove("active"));
     btn.classList.add("active");
     backgroundColor=btn.dataset.bg||"#ffffff";
-    if(maskCanvas?.__ready){whiteBackground=true;render();}
+    const custom=document.getElementById("customBgColor");
+    if(custom)custom.value=backgroundColor;
+    if(maskCanvas?.__ready){whiteBackground=true;showOriginal=false;render();}
   }));
+  document.getElementById("customBgColor")?.addEventListener("input",e=>{
+    backgroundColor=e.target.value||"#ffffff";
+    document.querySelectorAll(".bg-color-button").forEach(x=>x.classList.toggle("active",x.dataset.bg===backgroundColor));
+    if(maskCanvas?.__ready){whiteBackground=true;showOriginal=false;render();}
+  });
+  document.getElementById("compareEnhanceBtn")?.addEventListener("click",()=>{
+    if(!maskCanvas?.__ready)return;
+    showOriginal=!showOriginal;
+    const btn=document.getElementById("compareEnhanceBtn");
+    btn.textContent=showOriginal?"Show After":"Show Before";
+    render();
+  });
   document.getElementById("copyPhotoBtn")?.addEventListener("click",async()=>{
     if(!image)return;
     try{
@@ -357,7 +376,7 @@
     }
   });
   document.getElementById("changePhoto")?.addEventListener("click",()=>input.click());
-  document.getElementById("resetBtn")?.addEventListener("click",()=>{segmentationToken++;segmentationBusy=false;maskCanvas=null;image=null;input.value="";activeFilter="original";whiteBackground=false;setBackgroundStatus("Choose AI Enhance Photo to remove the background and improve lighting.");document.querySelectorAll(".filter-button").forEach(x=>x.classList.toggle("active",x.dataset.filter==="original"));editor.hidden=true;upload.hidden=false;});
+  document.getElementById("resetBtn")?.addEventListener("click",()=>{segmentationToken++;segmentationBusy=false;maskCanvas=null;image=null;input.value="";activeFilter="original";whiteBackground=false;showOriginal=false;document.getElementById("compareEnhanceBtn").disabled=true;document.getElementById("compareEnhanceBtn").textContent="Show Before";setBackgroundStatus("Choose AI Enhance Photo to remove the background and improve lighting.");document.querySelectorAll(".filter-button").forEach(x=>x.classList.toggle("active",x.dataset.filter==="original"));editor.hidden=true;upload.hidden=false;});
   document.getElementById("downloadBtn")?.addEventListener("click",()=>{if(!image)return;const a=document.createElement("a");a.download="printbhejo-passport-photos-"+count+".jpg";a.href=sheet.toDataURL("image/jpeg",.94);a.click();});
   document.getElementById("printBtn")?.addEventListener("click",()=>{if(!image)return;const w=window.open("","_blank");if(!w){alert("Please allow pop-ups to print.");return;}w.document.write('<html><head><title>PrintBhejo Passport Photos</title><style>@page{size:A4;margin:0}html,body{margin:0}img{width:210mm;height:297mm;display:block}</style></head><body><img src="'+sheet.toDataURL("image/jpeg",.94)+'"></body></html>');w.document.close();w.onload=()=>{w.focus();w.print();};});
 })();
