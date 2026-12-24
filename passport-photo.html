@@ -142,7 +142,7 @@
     const cutoutY=cropY*cutoutScaleY;
     const cutoutW=cropW*cutoutScaleX;
     const cutoutH=cropH*cutoutScaleY;
-    ctx.filter=filters[activeFilter]||"none";
+    ctx.filter="none";
     ctx.drawImage(cutoutCanvas,cutoutX,cutoutY,cutoutW,cutoutH,0,0,w,h);
     ctx.filter="none";
   }
@@ -317,12 +317,12 @@
     backgroundColor=btn.dataset.bg||"#ffffff";
     const custom=document.getElementById("customBgColor");
     if(custom)custom.value=backgroundColor;
-    if(cutoutCanvas?.__ready){whiteBackground=true;showOriginal=false;render();}
+    if(cutoutCanvas?.__ready){whiteBackground=true;render();}
   }));
   document.getElementById("customBgColor")?.addEventListener("input",e=>{
     backgroundColor=e.target.value||"#ffffff";
     document.querySelectorAll(".bg-color-button").forEach(x=>x.classList.toggle("active",x.dataset.bg===backgroundColor));
-    if(cutoutCanvas?.__ready){whiteBackground=true;showOriginal=false;render();}
+    if(cutoutCanvas?.__ready){whiteBackground=true;render();}
   });
   document.getElementById("copyPhotoBtn")?.addEventListener("click",async()=>{
     if(!image)return;
