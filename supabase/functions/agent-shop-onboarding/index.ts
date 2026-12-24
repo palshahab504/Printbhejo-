@@ -108,8 +108,8 @@ Deno.serve(async req => {
       if(qrRow.status!=="assigned"||qrRow.assigned_agent_id!==user.id){if(created) await admin.auth.admin.deleteUser(targetId);return reply({error:"This QR is not assigned to your agent account"},403);}
       const {data:pinRow,error:pinError}=await admin.from("profiles").select("permanent_pin").eq("id",targetId).maybeSingle();
       if(pinError||!pinRow?.permanent_pin){if(created) await admin.auth.admin.deleteUser(targetId);return reply({error:"Account permanent PIN is not ready"},409);}
-      const {error:claimError}=await admin.from("shop_qr_inventory").update({status:"claimed",claimed_by:targetId,claimed_at:new Date().toISOString()}).eq("id",qrRow.id).eq("status","assigned").eq("assigned_agent_id",user.id);
-      if(claimError){if(created) await admin.auth.admin.deleteUser(targetId);return reply({error:claimError.message},409);}
+      const {data:claimed,error:claimError}=await admin.from("shop_qr_inventory").update({status:"claimed",claimed_by:targetId,claimed_at:new Date().toISOString()}).eq("id",qrRow.id).eq("status","assigned").eq("assigned_agent_id",user.id).select("id").maybeSingle();
+      if(claimError||!claimed){if(created) await admin.auth.admin.deleteUser(targetId);return reply({error:claimError?.message||"QR was claimed by another request. Please retry with another QR."},409);}
       const {error:shopError}=await admin.from("shop_profiles").upsert({user_id:targetId,shop_name:shopName,mobile,address,latitude:lat,longitude:lng,location_updated_at:new Date().toISOString(),updated_at:new Date().toISOString()},{onConflict:"user_id"});
       if(shopError){await admin.from("shop_qr_inventory").update({status:"assigned",claimed_by:null,claimed_at:null}).eq("id",qrRow.id);if(created) await admin.auth.admin.deleteUser(targetId);return reply({error:shopError.message},400);}
       await audit("claim_qr",targetId,qr,{created_account:created,latitude:lat,longitude:lng});
