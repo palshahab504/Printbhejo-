@@ -5,6 +5,7 @@ const headers = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers
 const reply = (body: unknown, status=200) => new Response(JSON.stringify(body), {status,headers});
 const clean = (v: unknown, n=200) => String(v ?? "").trim().slice(0,n);
 const code = () => "PB-" + Array.from(crypto.getRandomValues(new Uint8Array(10)), b => "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[b%36]).join("");
+const permanentPin = () => "ABCDEFGHJKLMNPQRSTUVWXYZ"[crypto.getRandomValues(new Uint32Array(1))[0] % 24] + Array.from(crypto.getRandomValues(new Uint32Array(3)), n => String(n % 10)).join("");
 
 Deno.serve(async req => {
   if (req.method === "OPTIONS") return new Response("ok",{headers});
@@ -38,9 +39,13 @@ Deno.serve(async req => {
       if(!agentId||!codes.length||codes.length>500) return reply({error:"Agent and QR codes are required"},400);
       const {data:agent}=await admin.from("profiles").select("role,disabled").eq("id",agentId).maybeSingle();
       if(agent?.role!=="staff"||agent.disabled) return reply({error:"Select an active staff account"},400);
+      if(new Set(codes).size!==codes.length) return reply({error:"Duplicate QR codes in batch."},400);
+      const {data:available,error:checkError}=await admin.from("shop_qr_inventory").select("qr_code").in("qr_code",codes).eq("status","available");
+      if(checkError) return reply({error:checkError.message},400);
+      if((available||[]).length!==codes.length) return reply({error:"Some QR codes are unavailable. Nothing was assigned."},409);
       const {data,error}=await admin.from("shop_qr_inventory").update({status:"assigned",assigned_agent_id:agentId,assigned_by:user.id,assigned_at:new Date().toISOString()}).in("qr_code",codes).eq("status","available").select("qr_code");
       if(error) return reply({error:error.message},400);
-      if((data||[]).length!==codes.length) return reply({error:"Some QR codes were not available; no partial assignment should be used. Assigned count: "+(data||[]).length},409);
+      if((data||[]).length!==codes.length) return reply({error:"Concurrent assignment conflict. Please refresh and retry."},409);
       await audit("assign_batch",agentId,null,{count:codes.length});
       return reply({assigned:data?.length||0});
     }
@@ -87,7 +92,17 @@ Deno.serve(async req => {
         const {data:u,error}=await admin.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{full_name:shopName,mobile}});
         if(error||!u.user) return reply({error:error?.message||"Account creation failed"},400);
         targetId=u.user.id; created=true;
+        // Auth users do not have a profiles insert trigger in this project.
+        let profileCreated=false;
+        for(let attempt=0;attempt<8&&!profileCreated;attempt++){
+          const {error:profileError}=await admin.from("profiles").insert({id:targetId,full_name:shopName,role:"user",disabled:false,permanent_pin:permanentPin()});
+          if(!profileError) profileCreated=true;
+          else if(profileError.code!=="23505"){await admin.auth.admin.deleteUser(targetId);return reply({error:"Could not initialize new account profile: "+profileError.message},400);}
+        }
+        if(!profileCreated){await admin.auth.admin.deleteUser(targetId);return reply({error:"Could not generate a unique permanent PIN. Please retry."},409);}
       }
+      const {data:mobileOwner,error:mobileError}=await admin.from("shop_profiles").select("user_id").eq("mobile",mobile).neq("user_id",targetId).maybeSingle();
+      if(mobileError||mobileOwner){if(created) await admin.auth.admin.deleteUser(targetId);return reply({error:mobileError?.message||"This mobile number is already linked to another account."},409);}
       const {data:qrRow,error:qrError}=await admin.from("shop_qr_inventory").select("id,status,assigned_agent_id").eq("qr_code",qr).maybeSingle();
       if(qrError||!qrRow) {if(created) await admin.auth.admin.deleteUser(targetId);return reply({error:"Preprinted QR not found"},404);}
       if(qrRow.status!=="assigned"||qrRow.assigned_agent_id!==user.id){if(created) await admin.auth.admin.deleteUser(targetId);return reply({error:"This QR is not assigned to your agent account"},403);}
