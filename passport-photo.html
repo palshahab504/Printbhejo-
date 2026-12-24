@@ -207,10 +207,10 @@
     const ctx=sheet.getContext("2d");
     ctx.fillStyle="#fff"; ctx.fillRect(0,0,A4W,A4H);
     const mm=300/25.4, fw=Math.round(35*mm), fh=Math.round(45*mm);
-    const gap=Math.round(3*mm), topMargin=Math.round(6*mm);
+    const gap=Math.round(3*mm), topMargin=Math.round(1*mm);
     const cols=count===4?2:count===6?3:4, rows=Math.ceil(count/cols);
     const totalW=cols*fw+(cols-1)*gap, totalH=rows*fh+(rows-1)*gap;
-    const leftMargin=Math.round(6*mm);
+    const leftMargin=Math.round(1*mm);
     const x0=leftMargin, y0=Math.round(topMargin*mm);
     for(let i=0;i<count;i++){
       const x=x0+(i%cols)*(fw+gap), y=y0+Math.floor(i/cols)*(fh+gap);
