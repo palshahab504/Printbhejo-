@@ -143,8 +143,17 @@
     // Composite the returned transparent PNG over the selected background.
     ctx.fillStyle=backgroundColor;
     ctx.fillRect(0,0,w,h);
+    // The segmentation service may return a PNG whose dimensions differ
+    // from the uploaded source. Map the source crop into the cutout's own
+    // coordinate space to avoid drawing an offset/partial white patch.
+    const cutoutScaleX=cutoutCanvas.width/(image.naturalWidth||image.width);
+    const cutoutScaleY=cutoutCanvas.height/(image.naturalHeight||image.height);
+    const cutoutX=cropX*cutoutScaleX;
+    const cutoutY=cropY*cutoutScaleY;
+    const cutoutW=cropW*cutoutScaleX;
+    const cutoutH=cropH*cutoutScaleY;
     ctx.filter=filters[activeFilter]||"none";
-    ctx.drawImage(cutoutCanvas,cropX,cropY,cropW,cropH,0,0,w,h);
+    ctx.drawImage(cutoutCanvas,cutoutX,cutoutY,cutoutW,cutoutH,0,0,w,h);
     ctx.filter="none";
   }
 
