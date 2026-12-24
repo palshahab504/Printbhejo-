@@ -10,6 +10,18 @@ const normalizeMobile = (v: unknown) => {
   const digits = String(v ?? "").replace(/\\D/g, "");
   return digits.length > 10 && digits.startsWith("91") ? digits.slice(-10) : digits;
 };
+async function ensurePermanentPin(admin: any, userId: string) {
+  for(let attempt=0;attempt<12;attempt++){
+    const {data,error}=await admin.from("profiles").select("permanent_pin").eq("id",userId).maybeSingle();
+    if(error) throw error;
+    if(data?.permanent_pin && /^[A-Z][0-9]{3}$/.test(data.permanent_pin)) return data.permanent_pin;
+    const pin=permanentPin();
+    const {data:updated,error:updateError}=await admin.from("profiles").update({permanent_pin:pin}).eq("id",userId).select("permanent_pin").maybeSingle();
+    if(!updateError && updated?.permanent_pin) return updated.permanent_pin;
+    if(updateError?.code!=="23505") throw updateError||new Error("Could not save permanent PIN");
+  }
+  throw new Error("Could not generate unique permanent PIN");
+}
 async function findAuthUser(admin: any, email: string, mobile: string) {
   for (let page=1; page<=100; page++) {
     const {data,error}=await admin.auth.admin.listUsers({page,perPage:1000});
@@ -104,8 +116,8 @@ Deno.serve(async req => {
       }
       const {data:mobileOwner,error:mobileError}=await admin.from("shop_profiles").select("user_id,mobile").eq("mobile",mobile).neq("user_id",targetId).maybeSingle();
       if(mobileError||mobileOwner){if(created) await admin.auth.admin.deleteUser(targetId);return reply({error:mobileError?.message||"This mobile number is already linked to another account."},409);}
-      const {data:pinRow,error:pinError}=await admin.from("profiles").select("permanent_pin").eq("id",targetId).maybeSingle();
-      if(pinError||!pinRow?.permanent_pin){if(created) await admin.auth.admin.deleteUser(targetId);return reply({error:"Account permanent PIN is not ready"},409);}
+      try { await ensurePermanentPin(admin,targetId); }
+      catch(e) { if(created) await admin.auth.admin.deleteUser(targetId); return reply({error:e instanceof Error?e.message:"Account permanent PIN is not ready"},409); }
       const {data:claimedId,error:claimError}=await admin.rpc("claim_shop_qr",{p_agent_id:user.id,p_target_user_id:targetId,p_qr_code:qr,p_shop_name:shopName,p_mobile:mobile,p_address:address,p_latitude:lat,p_longitude:lng,p_created_account:created});
       if(claimError||!claimedId){if(created) await admin.auth.admin.deleteUser(targetId);return reply({error:claimError?.message||"QR claim failed. Check assignment and retry."},409);}
       return reply({ok:true,user_id:targetId,created_account:created,qr_url:"https://printbhejo.com/send/"+qr});
