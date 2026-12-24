@@ -86,6 +86,8 @@ begin
   if coalesce(current_setting('request.jwt.claim.role', true), '') <> 'service_role' then
     raise exception 'service role required';
   end if;
+  select role, disabled into v_role, v_disabled from public.profiles where id = p_admin_id;
+  if v_role <> 'admin' or v_disabled is distinct from false then raise exception 'Active admin required'; end if;
   if p_codes is null or cardinality(p_codes) < 1 or cardinality(p_codes) > 500 then
     raise exception 'QR batch must contain 1 to 500 codes';
   end if;
@@ -128,6 +130,11 @@ begin
   if p_qr_code !~ '^PB-[A-Z0-9]{10}$' then raise exception 'Invalid QR code'; end if;
   if p_latitude is null or p_longitude is null or abs(p_latitude)>90 or abs(p_longitude)>180 then
     raise exception 'Invalid shop GPS location';
+  end if;
+  select role, disabled into v_role, v_disabled from public.profiles where id=p_agent_id;
+  if v_role <> 'staff' or v_disabled is distinct from false then raise exception 'Active agent required'; end if;
+  if not exists (select 1 from public.profiles where id=p_agent_id and permissions->>'agent_onboarding'='true') then
+    raise exception 'Agent onboarding permission is required';
   end if;
   select role, disabled into v_role, v_disabled from public.profiles where id=p_target_user_id;
   if v_role <> 'user' or v_disabled is distinct from false then raise exception 'Active user account required'; end if;
