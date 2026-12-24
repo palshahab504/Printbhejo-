@@ -23,18 +23,19 @@ async function ensurePermanentPin(admin: any, userId: string) {
   throw new Error("Could not generate unique permanent PIN");
 }
 async function findAuthUser(admin: any, email: string, mobile: string) {
+  let emailUser:any=null, mobileUser:any=null;
   for (let page=1; page<=100; page++) {
     const {data,error}=await admin.auth.admin.listUsers({page,perPage:1000});
     if(error) throw error;
     const users=data?.users||[];
-    const found=users.find((u:any)=>(email && (u.email||"").toLowerCase()===email) ||
-      (mobile && (normalizeMobile(u.phone)===mobile || normalizeMobile(u.user_metadata?.mobile)===mobile)));
-    if(found) return found;
+    if(email&&!emailUser) emailUser=users.find((u:any)=>(u.email||"").toLowerCase()===email)||null;
+    if(mobile&&!mobileUser) mobileUser=users.find((u:any)=>normalizeMobile(u.phone)===mobile||normalizeMobile(u.user_metadata?.mobile)===mobile)||null;
     if(users.length<1000) break;
+    if(emailUser&&mobileUser) break;
   }
-  return null;
+  if(emailUser&&mobileUser&&emailUser.id!==mobileUser.id) throw new Error("Entered email and mobile number belong to different accounts.");
+  return emailUser||mobileUser;
 }
-
 
 Deno.serve(async req => {
   if (req.method === "OPTIONS") return new Response("ok",{headers});
