@@ -210,7 +210,8 @@
     const gap=Math.round(3*mm), topMargin=Math.round(6*mm);
     const cols=count===4?2:count===6?3:4, rows=Math.ceil(count/cols);
     const totalW=cols*fw+(cols-1)*gap, totalH=rows*fh+(rows-1)*gap;
-    const x0=Math.round((A4W-totalW)/2), y0=Math.round(topMargin*mm);
+    const leftMargin=Math.round(6*mm);
+    const x0=leftMargin, y0=Math.round(topMargin*mm);
     for(let i=0;i<count;i++){
       const x=x0+(i%cols)*(fw+gap), y=y0+Math.floor(i/cols)*(fh+gap);
       ctx.strokeStyle="#cbd5e1"; ctx.lineWidth=2; ctx.strokeRect(x,y,fw,fh);
