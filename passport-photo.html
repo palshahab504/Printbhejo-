@@ -62,7 +62,7 @@
 </div>
 <label class="custom-bg-label" for="customBgColor">Custom color <input id="customBgColor" type="color" value="#ffffff"></label>
 
-<small id="backgroundStatus">Choose AI Enhance Photo to remove the background and improve lighting.</small>
+<small id="backgroundStatus">Choose Remove Background to remove the background from your photo.</small>
 </div>
 
 </div>
@@ -277,6 +277,7 @@
     if(!image)return;
     dragging=true;lastPointerX=e.clientX;lastPointerY=e.clientY;
     preview.setPointerCapture(e.pointerId);
+    preview.parentElement?.classList.add("is-dragging");
   });
   preview.addEventListener("pointermove",e=>{
     if(!dragging || !image)return;
@@ -287,12 +288,11 @@
     const sw=source>target?(image.height/z)*target:image.width/z;
     const sh=source>target?image.height/z:sw/target;
     const rangeX=Math.max(0,(image.width-sw)/2),rangeY=Math.max(0,(image.height-sh)/2);
-    const scaleX=rangeX?2*rangeX:0,scaleY=rangeY?2*rangeY:0;
-    panX=scaleX?Math.max(-1,Math.min(1,panX-(dx/preview.clientWidth*image.width)/scaleX)):0;
-    panY=scaleY?Math.max(-1,Math.min(1,panY-(dy/preview.clientHeight*image.height)/scaleY)):0;
+    panX=rangeX?Math.max(-1,Math.min(1,panX-(dx/preview.clientWidth*sw)/rangeX)):0;
+    panY=rangeY?Math.max(-1,Math.min(1,panY-(dy/preview.clientHeight*sh)/rangeY)):0;
     render();
   });
-  const stopDragging=()=>{dragging=false;};
+  const stopDragging=()=>{dragging=false;preview.parentElement?.classList.remove("is-dragging");};
   preview.addEventListener("pointerup",stopDragging);
   preview.addEventListener("pointercancel",stopDragging);
   preview.addEventListener("lostpointercapture",stopDragging);
