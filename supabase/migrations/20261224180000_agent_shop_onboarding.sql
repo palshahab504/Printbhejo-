@@ -89,7 +89,7 @@ begin
   if p_codes is null or cardinality(p_codes) < 1 or cardinality(p_codes) > 500 then
     raise exception 'QR batch must contain 1 to 500 codes';
   end if;
-  select count(distinct c) into v_expected from unnest(p_codes) as c;
+  select count(distinct code) into v_expected from unnest(p_codes) as u(code);
   if v_expected <> cardinality(p_codes) then raise exception 'Duplicate QR codes in batch'; end if;
   select role, disabled into v_role, v_disabled from public.profiles where id = p_agent_id;
   if v_role <> 'staff' or v_disabled is distinct from false then raise exception 'Active staff agent required'; end if;

@@ -77,7 +77,17 @@ Deno.serve(async req => {
       if(!email&&!mobile) return reply({error:"Email ID or mobile number required"},400);
       let authUser:any=null;
       try { authUser=await findAuthUser(admin,email,mobile); }
-      catch(e) { return reply({error:e instanceof Error?e.message:"Account search failed"},400); }
+      catch(e) { return reply({error:e instanceof Error?e.message:"Account search failed"},409); }
+      if(mobile){
+        const {data:shopMatch,error:shopLookupError}=await admin.from("shop_profiles").select("user_id").eq("mobile",mobile).maybeSingle();
+        if(shopLookupError) return reply({error:shopLookupError.message},400);
+        if(shopMatch){
+          const {data:shopAuth}=await admin.auth.admin.getUserById(shopMatch.user_id);
+          const shopUser=shopAuth?.user||null;
+          if(authUser&&shopUser&&authUser.id!==shopUser.id) return reply({error:"Entered email and mobile number belong to different accounts."},409);
+          if(!authUser) authUser=shopUser;
+        }
+      }
       if(!authUser) return reply({exists:false});
       const {data:profile,error:profileError}=await admin.from("profiles").select("id,full_name,role,disabled").eq("id",authUser.id).maybeSingle();
       if(profileError) return reply({error:profileError.message},400);
