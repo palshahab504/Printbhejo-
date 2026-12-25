@@ -64,6 +64,20 @@ Deno.serve(async req=>{
    await db.from("agent_onboarding_audit").insert({agent_id:user.id,target_user_id:agentId,action:"assign_fleet_agent",details:{manager_id:managerId,area_name:area}});
    return reply({ok:true});
   }
+  if(action==="assign_order"){
+   const orderId=clean(body.order_id,80),agentId=clean(body.agent_id,80);
+   if(!orderId||!agentId)return reply({error:"Order and agent are required"},400);
+   const {data:assignment,error:assignmentError}=await db.from("fleet_manager_agent_assignments").select("manager_id").eq("agent_id",agentId).maybeSingle();
+   if(assignmentError||!assignment)return reply({error:"Agent has no active Fleet Manager assignment"},400);
+   if(!isAdmin&&assignment.manager_id!==user.id)return reply({error:"This agent is outside your assigned area"},403);
+   const {data:order,error:orderError}=await db.from("store_orders").select("id,status").eq("id",orderId).maybeSingle();
+   if(orderError||!order)return reply({error:"Order not found"},404);
+   if(String(order.status).toLowerCase()==="delivered"||String(order.status).toLowerCase()==="cancelled")return reply({error:"Completed or cancelled orders cannot be reassigned"},409);
+   const {error:updateError}=await db.from("store_orders").update({assigned_agent_id:agentId,assigned_by:user.id,assigned_at:new Date().toISOString()}).eq("id",orderId);
+   if(updateError)return reply({error:updateError.message},400);
+   await db.from("agent_onboarding_audit").insert({agent_id:user.id,target_user_id:agentId,action:"assign_delivery_order",details:{order_id:orderId,manager_id:assignment.manager_id}});
+   return reply({ok:true});
+  }
   if(action==="remove_agent"){
    if(!isAdmin)return reply({error:"Admin access required"},403);
    const agentId=clean(body.agent_id,80);
