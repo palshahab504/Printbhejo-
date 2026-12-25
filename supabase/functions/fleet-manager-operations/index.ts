@@ -45,7 +45,8 @@ Deno.serve(async req=>{
     ids.length?db.from("shop_qr_inventory").select("assigned_agent_id,status").in("assigned_agent_id",ids):Promise.resolve({data:[],error:null}),
     ids.length?db.from("store_orders").select("id,order_number,customer_name,phone,address,city,state,pincode,status,subtotal,created_at,expected_delivery_date,delivered_at,assigned_agent_id").in("assigned_agent_id",ids).order("created_at",{ascending:false}).limit(150):Promise.resolve({data:[],error:null}),
     isAdmin?db.from("profiles").select("id,full_name,disabled").eq("role","fleet_manager").order("created_at",{ascending:false}):Promise.resolve({data:[],error:null}),
-    isAdmin?db.from("profiles").select("id,full_name,disabled,permissions").eq("role","staff").eq("disabled",false).order("created_at",{ascending:false}):Promise.resolve({data:[],error:null})
+    isAdmin?db.from("profiles").select("id,full_name,disabled,permissions").eq("role","staff").eq("disabled",false).order("created_at",{ascending:false}):Promise.resolve({data:[],error:null}),
+    isAdmin?db.from("store_orders").select("id,order_number,customer_name,phone,address,city,state,pincode,status,subtotal,created_at,expected_delivery_date").is("assigned_agent_id",null).not("status","in","(delivered,cancelled)").order("created_at",{ascending:false}).limit(100):Promise.resolve({data:[],error:null})
    ]);
    for(const r of [profilesRes,shopsRes,qrRes,ordersRes,managersRes,agentsRes,unassignedRes])if(r.error)return reply({error:r.error.message},400);
    const p=new Map((profilesRes.data||[]).map((x:any)=>[x.id,x])),s=new Map((shopsRes.data||[]).map((x:any)=>[x.user_id,x]));
