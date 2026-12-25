@@ -7,7 +7,7 @@ const clean = (v: unknown, n=200) => String(v ?? "").trim().slice(0,n);
 const code = () => "PB-" + Array.from(crypto.getRandomValues(new Uint8Array(10)), b => "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[b%36]).join("");
 const permanentPin = () => "ABCDEFGHJKLMNPQRSTUVWXYZ"[crypto.getRandomValues(new Uint32Array(1))[0] % 24] + Array.from(crypto.getRandomValues(new Uint32Array(3)), n => String(n % 10)).join("");
 const normalizeMobile = (v: unknown) => {
-  const digits = String(v ?? "").replace(/\\D/g, "");
+  const digits = String(v ?? "").replace(/\D/g, "");
   return digits.length > 10 && digits.startsWith("91") ? digits.slice(-10) : digits;
 };
 async function ensurePermanentPin(admin: any, userId: string) {
