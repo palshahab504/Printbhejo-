@@ -116,14 +116,13 @@ Deno.serve(async req => {
         const {data:u,error}=await admin.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{full_name:shopName,mobile}});
         if(error||!u.user) return reply({error:error?.message||"Account creation failed"},400);
         targetId=u.user.id; created=true;
-        // Auth users do not have a profiles insert trigger in this project.
-        let profileCreated=false;
-        for(let attempt=0;attempt<8&&!profileCreated;attempt++){
-          const {error:profileError}=await admin.from("profiles").insert({id:targetId,full_name:shopName,role:"user",disabled:false,permanent_pin:permanentPin()});
-          if(!profileError) profileCreated=true;
-          else if(profileError.code!=="23505"){await admin.auth.admin.deleteUser(targetId);return reply({error:"Could not initialize new account profile: "+profileError.message},400);}
+        // Auth triggers create the profiles row synchronously; verify it instead of inserting a duplicate.
+        const {data:createdProfile,error:createdProfileError}=await admin.from("profiles")
+          .select("id,role,disabled").eq("id",targetId).maybeSingle();
+        if(createdProfileError||!createdProfile||createdProfile.role!=="user"||createdProfile.disabled){
+          await admin.auth.admin.deleteUser(targetId);
+          return reply({error:"The new account profile was not initialized correctly."},409);
         }
-        if(!profileCreated){await admin.auth.admin.deleteUser(targetId);return reply({error:"Could not generate a unique permanent PIN. Please retry."},409);}
       }
       const {data:mobileOwner,error:mobileError}=await admin.from("shop_profiles").select("user_id,mobile").eq("mobile",mobile).neq("user_id",targetId).maybeSingle();
       if(mobileError||mobileOwner){if(created) await admin.auth.admin.deleteUser(targetId);return reply({error:mobileError?.message||"This mobile number is already linked to another account."},409);}
