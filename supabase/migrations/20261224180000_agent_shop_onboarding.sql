@@ -52,9 +52,10 @@ security definer
 set search_path = ''
 stable
 as $$
-  select ts.id
-  from public.transfer_sessions ts
-  join public.profiles p on p.permanent_pin = ts.pin
+  select sq.session_id
+  from public.profiles p
+  join public.specific_qr_sessions sq on sq.user_id = p.id
+  join public.transfer_sessions ts on ts.id = sq.session_id
   left join public.shop_qr_inventory q on q.claimed_by = p.id
        and q.qr_code = upper(trim(p_qr_code)) and q.status = 'claimed'
   where (p.specific_qr_code = upper(trim(p_qr_code)) or q.id is not null)
@@ -62,6 +63,7 @@ as $$
     and p.disabled = false
     and ts.status = 'active'
     and ts.expires_at > now()
+    and sq.updated_at > now() - interval '10 minutes'
   limit 1;
 $$;
 revoke execute on function public.resolve_specific_qr(text) from public;
@@ -123,11 +125,48 @@ declare
   v_qr_id uuid;
   v_role text;
   v_disabled boolean;
+  v_permissions jsonb;
 begin
   if coalesce(current_setting('request.jwt.claim.role', true), '') <> 'service_role' then
     raise exception 'service role required';
   end if;
-  if p_qr_code !~ '^PB-[A-Z0-9]{10}$' then raise exception 'Invalid QR code'; end if;
+  if p_qr_code !~ '^PB-[A-Z0-9]{10}
+  if p_latitude is null or p_longitude is null or abs(p_latitude)>90 or abs(p_longitude)>180 then
+    raise exception 'Invalid shop GPS location';
+  end if;
+  select role, disabled, permissions into v_role, v_disabled, v_permissions
+    from public.profiles where id=p_agent_id;
+  if v_role not in ('admin','staff') or v_disabled is distinct from false then
+    raise exception 'Active admin or agent required';
+  end if;
+  if v_role = 'staff' and coalesce(v_permissions->>'agent_onboarding','false') <> 'true' then
+    raise exception 'Agent onboarding permission is required';
+  end if;
+  select role, disabled into v_role, v_disabled from public.profiles where id=p_target_user_id;
+  if v_role <> 'user' or v_disabled is distinct from false then raise exception 'Active user account required'; end if;
+  update public.shop_qr_inventory
+    set status='claimed', claimed_by=p_target_user_id, claimed_at=now()
+    where qr_code=p_qr_code and status='assigned' and assigned_agent_id=p_agent_id
+    returning id into v_qr_id;
+  if v_qr_id is null then raise exception 'QR is not assigned to this agent or has already been claimed'; end if;
+  insert into public.shop_profiles(user_id,shop_name,mobile,address,latitude,longitude,location_updated_at,updated_at)
+    values(p_target_user_id,p_shop_name,p_mobile,p_address,p_latitude,p_longitude,now(),now())
+    on conflict(user_id) do update set
+      shop_name=excluded.shop_name,mobile=excluded.mobile,address=excluded.address,
+      latitude=excluded.latitude,longitude=excluded.longitude,
+      location_updated_at=now(),updated_at=now();
+  insert into public.agent_onboarding_audit(agent_id,target_user_id,qr_code,action,details)
+    values(p_agent_id,p_target_user_id,p_qr_code,'claim_qr',
+      jsonb_build_object('created_account',p_created_account,'latitude',p_latitude,'longitude',p_longitude));
+  return v_qr_id;
+end;
+$$;
+
+revoke all on function public.assign_shop_qr_batch(uuid,uuid,text[]) from public, anon, authenticated;
+revoke all on function public.claim_shop_qr(uuid,uuid,text,text,text,text,double precision,double precision,boolean) from public, anon, authenticated;
+grant execute on function public.assign_shop_qr_batch(uuid,uuid,text[]) to service_role;
+grant execute on function public.claim_shop_qr(uuid,uuid,text,text,text,text,double precision,double precision,boolean) to service_role;
+ then raise exception 'Invalid QR code'; end if;
   if p_latitude is null or p_longitude is null or abs(p_latitude)>90 or abs(p_longitude)>180 then
     raise exception 'Invalid shop GPS location';
   end if;
