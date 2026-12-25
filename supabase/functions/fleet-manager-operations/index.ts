@@ -39,7 +39,7 @@ Deno.serve(async req=>{
    const ids=[...new Set(assignments.map(x=>x.agent_id))];
    const managerIds=isAdmin?[...new Set(assignments.map(x=>x.manager_id))]:[];
    const profileIds=[...new Set([...ids,...managerIds])];
-   const [profilesRes,shopsRes,qrRes,ordersRes,managersRes,agentsRes]=await Promise.all([
+   const [profilesRes,shopsRes,qrRes,ordersRes,managersRes,agentsRes,unassignedRes]=await Promise.all([
     profileIds.length?db.from("profiles").select("id,full_name,disabled,role").in("id",profileIds):Promise.resolve({data:[],error:null}),
     ids.length?db.from("shop_profiles").select("user_id,shop_name,mobile,address,latitude,longitude,location_updated_at").in("user_id",ids):Promise.resolve({data:[],error:null}),
     ids.length?db.from("shop_qr_inventory").select("assigned_agent_id,status").in("assigned_agent_id",ids):Promise.resolve({data:[],error:null}),
@@ -47,11 +47,11 @@ Deno.serve(async req=>{
     isAdmin?db.from("profiles").select("id,full_name,disabled").eq("role","fleet_manager").order("created_at",{ascending:false}):Promise.resolve({data:[],error:null}),
     isAdmin?db.from("profiles").select("id,full_name,disabled,permissions").eq("role","staff").eq("disabled",false).order("created_at",{ascending:false}):Promise.resolve({data:[],error:null})
    ]);
-   for(const r of [profilesRes,shopsRes,qrRes,ordersRes,managersRes,agentsRes])if(r.error)return reply({error:r.error.message},400);
+   for(const r of [profilesRes,shopsRes,qrRes,ordersRes,managersRes,agentsRes,unassignedRes])if(r.error)return reply({error:r.error.message},400);
    const p=new Map((profilesRes.data||[]).map((x:any)=>[x.id,x])),s=new Map((shopsRes.data||[]).map((x:any)=>[x.user_id,x]));
    const agents=assignments.map(a=>({ ...a,profile:p.get(a.agent_id)||null,shop:s.get(a.agent_id)||null,qr:(qrRes.data||[]).filter((q:any)=>q.assigned_agent_id===a.agent_id).reduce((o:any,q:any)=>(o[q.status]=(o[q.status]||0)+1,o),{}) }));
    const orders=ordersRes.data||[];
-   return reply({agents,orders,managers:managersRes.data||[],availableAgents:(agentsRes.data||[]).filter((a:any)=>a.permissions?.agent_onboarding===true),metrics:{agents:agents.length,shops:agents.filter((a:any)=>!!a.shop).length,pending:orders.filter((o:any)=>!["delivered","cancelled"].includes(String(o.status).toLowerCase())).length,deliveredToday:orders.filter((o:any)=>String(o.status).toLowerCase()==="delivered"&&o.delivered_at&&new Date(o.delivered_at).toDateString()===new Date().toDateString()).length}});
+   return reply({agents,orders,unassignedOrders:unassignedRes.data||[],managers:managersRes.data||[],availableAgents:(agentsRes.data||[]).filter((a:any)=>a.permissions?.agent_onboarding===true),metrics:{agents:agents.length,shops:agents.filter((a:any)=>!!a.shop).length,pending:orders.filter((o:any)=>!["delivered","cancelled"].includes(String(o.status).toLowerCase())).length,deliveredToday:orders.filter((o:any)=>String(o.status).toLowerCase()==="delivered"&&o.delivered_at&&new Date(o.delivered_at).toDateString()===new Date().toDateString()).length}});
   }
   if(action==="assign_agent"){
    if(!isAdmin)return reply({error:"Admin access required"},403);
