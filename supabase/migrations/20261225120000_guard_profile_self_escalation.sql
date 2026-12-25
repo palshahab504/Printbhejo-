@@ -10,14 +10,14 @@ declare
   v_is_admin boolean := false;
 begin
   if v_uid is null then
-    return coalesce(new,old);
+    return new;
   end if;
   select exists(
     select 1 from public.profiles p
     where p.id=v_uid and p.role='admin' and p.disabled=false
   ) into v_is_admin;
   if v_is_admin then
-    return coalesce(new,old);
+    return new;
   end if;
   if tg_op='INSERT' then
     if new.id=v_uid and (new.role is distinct from 'user'
