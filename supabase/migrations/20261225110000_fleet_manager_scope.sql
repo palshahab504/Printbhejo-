@@ -8,6 +8,9 @@ create table if not exists public.fleet_manager_agent_assignments (
   updated_at timestamptz not null default now(),
   check (manager_id <> agent_id)
 );
+alter table public.fleet_manager_agent_assignments add column if not exists updated_at timestamptz not null default now();
+create unique index if not exists fleet_manager_one_manager_per_agent_idx
+  on public.fleet_manager_agent_assignments(agent_id);
 create index if not exists fleet_manager_assignments_manager_idx
   on public.fleet_manager_agent_assignments(manager_id);
 create table if not exists public.fleet_routes (
