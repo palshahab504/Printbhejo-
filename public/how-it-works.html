@@ -1,1 +1,29 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="index,follow"><meta name="description" content="Learn how PrintBhejo works: connect devices with a PIN or QR option, select files and transfer them through your browser."><link rel="canonical" href="https://printbhejo.com/how-it-works.html"><meta property="og:title" content="How PrintBhejo Works – File Transfer Guide"><meta property="og:description" content="Learn how PrintBhejo works: connect devices with a PIN or QR option, select files and transfer them through your browser."><meta property="og:url" content="https://printbhejo.com/how-it-works.html"><meta property="og:type" content="website"><title>How PrintBhejo Works – File Transfer Guide</title><link rel="stylesheet" href="/site-pages.css"></head><body><main class="page"><a class="back" href="/">← Back to PrintBhejo</a><h1>How PrintBhejo Works</h1><div class="steps"><section><b>1. Open PrintBhejo</b><p>Open PrintBhejo in a supported browser on the receiver device.</p></section><section><b>2. Generate a PIN</b><p>The receiver starts a transfer and gets a short connection PIN.</p></section><section><b>3. Connect the sender</b><p>Open PrintBhejo on the sender device and enter the receiver's PIN, or use the available QR option.</p></section><section><b>4. Select files</b><p>Choose one or more files and start the transfer.</p></section><section><b>5. Receive and use</b><p>The receiver can download, organize or print supported received files from the browser.</p></section></div><div class="note"><strong>Privacy note:</strong> PrintBhejo's public documentation intentionally describes the user workflow without publishing internal implementation details.</div></main><script src="/site-footer.js"></script></body></html>
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="index,follow"><meta name="description" content="Step-by-step guide to sending files with PrintBhejo using a receiver PIN or QR scan, selecting files and saving received documents.">
+<link rel="canonical" href="https://printbhejo.com/how-it-works.html">
+<meta property="og:title" content="How PrintBhejo Works – PIN and QR File Transfer Guide"><meta property="og:description" content="Follow the receiver and sender steps to transfer files between devices with PrintBhejo.">
+<meta property="og:url" content="https://printbhejo.com/how-it-works.html"><meta property="og:type" content="website">
+<title>How PrintBhejo Works – PIN and QR File Transfer Guide</title><link rel="stylesheet" href="/site-pages.css"></head>
+<body><main class="page"><a class="back" href="/">← Back to PrintBhejo</a>
+<h1>How PrintBhejo Works</h1>
+<p>PrintBhejo lets two devices start a file transfer from a web browser. One device acts as the receiver and displays a connection PIN. The other device enters that PIN, connects and chooses the files to send.</p>
+<h2>On the receiving device</h2>
+<div class="steps">
+<section><b>1. Open PrintBhejo</b><p>Visit <a href="https://printbhejo.com/">printbhejo.com</a> in a current browser on the device that should receive the document. Keep the page open while connecting.</p></section>
+<section><b>2. Show the receiver PIN</b><p>Open the Receive tab. PrintBhejo generates a short PIN for the receiver to share with the sender. The temporary PIN has an expiry timer, so complete the connection before it expires.</p></section>
+<section><b>3. Wait for the sender</b><p>Keep the receiver page open and wait until the sender connects. Do not close the tab or switch off the network during the transfer.</p></section>
+</div>
+<h2>On the sending device</h2>
+<div class="steps">
+<section><b>4. Enter the receiver PIN</b><p>Open PrintBhejo on the sending device, choose Send and type the PIN displayed by the receiver. Alternatively, scan the receiver QR code when your browser and camera support it.</p></section>
+<section><b>5. Select files</b><p>After the connection is established, choose one or more files from the device. Check the selected filenames before sending, especially when working with multiple documents.</p></section>
+<section><b>6. Start the transfer and check the result</b><p>Start sending and keep both devices online until the progress finishes. The receiver should confirm that the files appear in Received Files before either person closes the page.</p></section>
+</div>
+<h2>After receiving a file</h2>
+<p>Open Received Files to review the received items. Depending on the file type and browser, you can download, open or print supported documents. Save an important file to a location you control before the temporary copy is cleared.</p>
+<h2>Connection and privacy notes</h2>
+<p>File data is sent over a browser-to-browser WebRTC data channel when a direct connection can be established. A signaling service exchanges connection setup information. Some networks, firewalls or older browsers can prevent a connection; if that happens, try a current browser and a different network, or use another supported file-sharing method.</p>
+<p>Received files are stored temporarily in the receiving browser and the application is designed to remove them after about 10 minutes. This is not a substitute for saving your own copy. Do not use a public computer for sensitive documents unless you can remove all downloaded copies afterward.</p>
+<p>For troubleshooting, read the <a href="/faq.html">PrintBhejo FAQ</a> or contact <a href="mailto:printbhejo504@gmail.com">support</a>.</p>
+</main><script src="/site-footer.js"></script></body></html>
