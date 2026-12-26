@@ -39,7 +39,7 @@ Deno.serve(async req=>{
    const ids=[...new Set(assignments.map(x=>x.agent_id))];
    const managerIds=isAdmin?[...new Set(assignments.map(x=>x.manager_id))]:[];
    const profileIds=[...new Set([...ids,...managerIds])];
-   const [profilesRes,shopsRes,qrRes,ordersRes,managersRes,agentsRes,unassignedRes]=await Promise.all([
+   const [profilesRes,qrRes,ordersRes,managersRes,agentsRes,unassignedRes]=await Promise.all([
     profileIds.length?db.from("profiles").select("id,full_name,disabled,role").in("id",profileIds):Promise.resolve({data:[],error:null}),
     ids.length?db.from("shop_qr_inventory").select("assigned_agent_id,claimed_by,status").in("assigned_agent_id",ids):Promise.resolve({data:[],error:null}),
     ids.length?db.from("store_orders").select("id,order_number,customer_name,phone,address,city,state,pincode,status,subtotal,created_at,expected_delivery_date,delivered_at,assigned_agent_id").in("assigned_agent_id",ids).order("created_at",{ascending:false}).limit(150):Promise.resolve({data:[],error:null}),
