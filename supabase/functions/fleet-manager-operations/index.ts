@@ -27,6 +27,19 @@ Deno.serve(async req=>{
    await db.from("agent_onboarding_audit").insert({agent_id:user.id,target_user_id:data.user.id,action:"create_fleet_manager",details:{email}});
    return reply({ok:true});
   }
+  if(action==="list_qr_inventory"){
+   let query=db.from("shop_qr_inventory").select("id,qr_code,status,assigned_agent_id,assigned_at,claimed_by,claimed_at,created_at").order("created_at",{ascending:false}).limit(1000);
+   if(!isAdmin){
+    const {data:team,error:teamError}=await db.from("fleet_manager_agent_assignments").select("agent_id").eq("manager_id",user.id);
+    if(teamError)return reply({error:teamError.message},400);
+    const teamIds=(team||[]).map((x:any)=>x.agent_id);
+    if(teamIds.length)query=query.or("status.eq.available,assigned_agent_id.in.("+teamIds.join(",")+")");
+    else query=query.eq("status","available");
+   }
+   const {data,error}=await query;
+   if(error)return reply({error:error.message},400);
+   return reply({items:data||[]});
+  }
   if(action==="list"){
    let assignments:any[]=[];
    if(isAdmin){
