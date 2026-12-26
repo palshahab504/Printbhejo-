@@ -1,4 +1,5 @@
 import "./qr-polyfill";
+import "./specific-qr-flow";
 import React,{Component,useEffect} from "react";
 import {createRoot} from "react-dom/client";
 import RoleGate from "./RoleGate";
