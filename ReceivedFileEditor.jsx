@@ -13,7 +13,7 @@ export default function ReceivedFileEditor({ file, onClose, onError }) {
   const [mono, setMono] = useState(false);
   const [paper, setPaper] = useState("A4");
   const [orientation, setOrientation] = useState("portrait");
-  const [copies, setCopies] = useState(1);
+  
   const [preparedUrl, setPreparedUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const sourceUrl = useMemo(() => URL.createObjectURL(file.blob), [file.blob]);
@@ -38,10 +38,10 @@ export default function ReceivedFileEditor({ file, onClose, onError }) {
     const sh = Math.max(1, Math.round(image.naturalHeight * crop.h / 100));
     const sx = Math.round(image.naturalWidth * crop.x / 100);
     const sy = Math.round(image.naturalHeight * crop.y / 100);
-    const swap = Math.abs(rotation % 180) === 90;
+    const angle = ((rotation % 360) * Math.PI) / 180;
     const canvas = document.createElement("canvas");
-    canvas.width = swap ? sh : sw;
-    canvas.height = swap ? sw : sh;
+    canvas.width = Math.ceil(Math.abs(sw * Math.cos(angle)) + Math.abs(sh * Math.sin(angle)));
+    canvas.height = Math.ceil(Math.abs(sw * Math.sin(angle)) + Math.abs(sh * Math.cos(angle)));
     const ctx = canvas.getContext("2d");
     ctx.filter = `brightness(${brightness}%) contrast(${contrast}%) ${mono ? "grayscale(1)" : ""}`;
     ctx.translate(canvas.width / 2, canvas.height / 2);
@@ -73,12 +73,12 @@ export default function ReceivedFileEditor({ file, onClose, onError }) {
       setPreparedUrl(old => { if (old) URL.revokeObjectURL(old); return url; });
       const w = window.open("", "_blank");
       if (!w) throw new Error("Print preview open karne ke liye pop-ups allow karein.");
-      const size = paper === "A4" ? "210mm 297mm" : paper === "Letter" ? "8.5in 11in" : "auto";
+      const size = paper === "A4" ? (orientation === "landscape" ? "A4 landscape" : "A4 portrait") : paper === "Letter" ? (orientation === "landscape" ? "Letter landscape" : "Letter portrait") : "auto";
       const imageFilter = !pdf && mono ? "grayscale(1)" : "none";
       const body = pdf
-        ? `<iframe src="${url}" style="width:100%;height:100%;border:0"></iframe>`
-        : `<img src="${url}" style="max-width:100%;max-height:100%;object-fit:contain;filter:${imageFilter}">`;
-      w.document.write(`<!doctype html><html><head><title>PrintBhejo - ${file.fileName}</title><style>@page{size:${size} ${orientation};margin:8mm}html,body{margin:0;width:100%;height:100%;font-family:Arial}body{display:flex;align-items:center;justify-content:center}img{display:block}iframe{width:100%;height:100%}</style></head><body>${body}<script>window.onload=()=>setTimeout(()=>window.print(),500)<\\/script></body></html>`);
+        ? `<iframe src="${url}" style="width:100%;height:100%;border:0" onload="this.contentWindow.focus();this.contentWindow.print()"></iframe>`
+        : `<img src="${url}" style="max-width:100%;max-height:100%;object-fit:contain;filter:${imageFilter}" onload="window.print()">`;
+      w.document.write(`<!doctype html><html><head><title>PrintBhejo - ${file.fileName}</title><style>@page{size:${size};margin:8mm}html,body{margin:0;width:100%;height:100%;font-family:Arial}body{display:flex;align-items:center;justify-content:center}img{display:block}iframe{width:100%;height:100%}</style></head><body>${body}</body></html>`);
       w.document.close();
       w.onafterprint = () => { try { w.close(); } catch {} };
     } catch (e) {
@@ -99,9 +99,9 @@ export default function ReceivedFileEditor({ file, onClose, onError }) {
         <div className="received-editor-control-row"><label>Crop width <b>{crop.w}%</b><input type="range" min="10" max={100-crop.x} value={crop.w} onChange={e=>setCropValue("w",e.target.value)}/></label><label>Crop height <b>{crop.h}%</b><input type="range" min="10" max={100-crop.y} value={crop.h} onChange={e=>setCropValue("h",e.target.value)}/></label></div>
         {!pdf && <><label className="received-editor-range">Brightness <b>{brightness}%</b><input type="range" min="50" max="160" value={brightness} onChange={e=>setBrightness(Number(e.target.value))}/></label><label className="received-editor-range">Contrast <b>{contrast}%</b><input type="range" min="50" max="180" value={contrast} onChange={e=>setContrast(Number(e.target.value))}/></label><label className="received-editor-check"><input type="checkbox" checked={mono} onChange={e=>setMono(e.target.checked)}/> Black &amp; White</label></>}
         <div className="received-editor-control-row"><label>Paper size<select value={paper} onChange={e=>setPaper(e.target.value)}><option>A4</option><option>Letter</option><option>Original</option></select></label><label>Orientation<select value={orientation} onChange={e=>setOrientation(e.target.value)}><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label></div>
-        <div className="received-editor-control-row"><label>Copies<input type="number" min="1" max="20" value={copies} onChange={e=>setCopies(Math.max(1,Math.min(20,Number(e.target.value)||1)))}/></label><div className="received-editor-buttons"><button type="button" onClick={()=>setRotation(r=>(r+270)%360)}><RotateCcw size={16}/> Rotate left</button><button type="button" onClick={()=>setRotation(r=>(r+90)%360)}><RotateCw size={16}/> Rotate right</button><button type="button" onClick={()=>{setCrop({x:0,y:0,w:100,h:100});setRotation(0);setBrightness(100);setContrast(100);setMono(false)}}>Reset edits</button></div></div>
+        <div className="received-editor-control-row"><div className="received-editor-copy-note">Copies: print dialog mein select karein</div><div className="received-editor-buttons"><button type="button" onClick={()=>setRotation(r=>(r+270)%360)}><RotateCcw size={16}/> Rotate left</button><button type="button" onClick={()=>setRotation(r=>(r+90)%360)}><RotateCw size={16}/> Rotate right</button><button type="button" onClick={()=>{setCrop({x:0,y:0,w:100,h:100});setRotation(0);setBrightness(100);setContrast(100);setMono(false)}}>Reset edits</button></div></div>
       </div>
-      <footer className="received-editor-footer"><small>Original received file safe rahegi. Print dialog mein printer aur copies confirm karein{copies>1?` (requested: ${copies})`:""}.</small><button className="primary" type="button" disabled={busy} onClick={prepareAndPrint}><Printer size={17}/>{busy?"Preparing…":"Preview & Print"}</button></footer>
+      <footer className="received-editor-footer"><small>Original received file safe rahegi. Print dialog mein printer aur copies confirm karein.</small><button className="primary" type="button" disabled={busy} onClick={prepareAndPrint}><Printer size={17}/>{busy?"Preparing…":"Preview & Print"}</button></footer>
     </section>
   </div>;
 }
