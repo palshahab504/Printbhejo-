@@ -35,7 +35,7 @@ export default function ReceivedFileEditor({ file, onClose, onError }) {
     if (pdf) return;
     e.preventDefault();
     e.stopPropagation();
-    const bounds = e.currentTarget.getBoundingClientRect();
+    const bounds = e.currentTarget.parentElement.getBoundingClientRect();
     const handle = e.target.closest("[data-crop-handle]")?.dataset.cropHandle || "move";
     cropPointerRef.current = { pointerId: e.pointerId, handle, startX: e.clientX, startY: e.clientY, bounds, initial: { ...crop } };
     e.currentTarget.setPointerCapture(e.pointerId);
