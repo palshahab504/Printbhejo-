@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PDFDocument, degrees } from "pdf-lib";
 import { X, RotateCw, Crop, Printer, RotateCcw, Sun, Contrast, Palette } from "lucide-react";
 
@@ -16,6 +16,8 @@ export default function ReceivedFileEditor({ file, onClose, onError }) {
   
   const [preparedUrl, setPreparedUrl] = useState("");
   const [busy, setBusy] = useState(false);
+  const [cropDrag, setCropDrag] = useState(null);
+  const cropPointerRef = useRef(null);
   const sourceUrl = useMemo(() => URL.createObjectURL(file.blob), [file.blob]);
   useEffect(() => () => URL.revokeObjectURL(sourceUrl), [sourceUrl]);
   useEffect(() => () => { if (preparedUrl) URL.revokeObjectURL(preparedUrl); }, [preparedUrl]);
@@ -28,6 +30,40 @@ export default function ReceivedFileEditor({ file, onClose, onError }) {
     if (key === "h") next.h = Math.max(5, Math.min(100 - next.y, next.h));
     return next;
   });
+
+  function beginCropPointer(e) {
+    if (pdf) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const bounds = e.currentTarget.getBoundingClientRect();
+    const handle = e.target.closest("[data-crop-handle]")?.dataset.cropHandle || "move";
+    cropPointerRef.current = { pointerId: e.pointerId, handle, startX: e.clientX, startY: e.clientY, bounds, initial: { ...crop } };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setCropDrag(handle);
+  }
+  function moveCropPointer(e) {
+    const drag = cropPointerRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = (e.clientX - drag.startX) / drag.bounds.width * 100;
+    const dy = (e.clientY - drag.startY) / drag.bounds.height * 100;
+    const c = drag.initial;
+    let { x, y, w, h } = c;
+    if (drag.handle === "move") {
+      x = Math.max(0, Math.min(100 - w, c.x + dx));
+      y = Math.max(0, Math.min(100 - h, c.y + dy));
+    } else {
+      if (drag.handle.includes("w")) { const right = c.x + c.w; x = Math.max(0, Math.min(right - 8, c.x + dx)); w = right - x; }
+      if (drag.handle.includes("e")) w = Math.max(8, Math.min(100 - c.x, c.w + dx));
+      if (drag.handle.includes("n")) { const bottom = c.y + c.h; y = Math.max(0, Math.min(bottom - 8, c.y + dy)); h = bottom - y; }
+      if (drag.handle.includes("s")) h = Math.max(8, Math.min(100 - c.y, c.h + dy));
+    }
+    setCrop({ x, y, w, h });
+  }
+  function endCropPointer(e) {
+    if (cropPointerRef.current?.pointerId !== e.pointerId) return;
+    cropPointerRef.current = null;
+    setCropDrag(null);
+  }
 
   async function makeImageBlob() {
     const image = new Image();
@@ -92,11 +128,18 @@ export default function ReceivedFileEditor({ file, onClose, onError }) {
     <section className="received-editor-panel">
       <header className="received-editor-head"><div><strong>Edit &amp; Print</strong><span>{file.fileName}</span></div><button type="button" onClick={onClose} aria-label="Close editor"><X/></button></header>
       <div className="received-editor-preview">
-        {pdf ? <iframe title="PDF preview" src={sourceUrl}/> : <img src={sourceUrl} alt="Received file preview" style={{transform:`rotate(${rotation}deg)`,filter:`brightness(${brightness}%) contrast(${contrast}%) ${mono ? "grayscale(1)" : ""}`,clipPath:`inset(${crop.y}% ${100-crop.x-crop.w}% ${100-crop.y-crop.h}% ${crop.x}%)`}}/>}
+        {pdf ? <iframe title="PDF preview" src={sourceUrl}/> : <div className="received-crop-wrap">
+          <img src={sourceUrl} alt="Received file preview" draggable="false" style={{transform:`rotate(${rotation}deg)`,filter:`brightness(${brightness}%) contrast(${contrast}%) ${mono ? "grayscale(1)" : ""}`}}/>
+          <div className={`received-crop-selection ${cropDrag ? "is-dragging" : ""}`} style={{left:`${crop.x}%`,top:`${crop.y}%`,width:`${crop.w}%`,height:`${crop.h}%`}} onPointerDown={beginCropPointer} onPointerMove={moveCropPointer} onPointerUp={endCropPointer} onPointerCancel={endCropPointer}>
+            <span className="crop-grid crop-grid-v1"/><span className="crop-grid crop-grid-v2"/><span className="crop-grid crop-grid-h1"/><span className="crop-grid crop-grid-h2"/>
+            {["nw","n","ne","e","se","s","sw","w"].map(h=><i key={h} data-crop-handle={h} className={`crop-handle crop-handle-${h}`}/>)}
+          </div>
+        </div>}
       </div>
+      {!pdf && <div className="received-crop-help"><Crop size={15}/> Crop box ko finger/mouse se move karein; corners ya edges drag karke size badlein. <button type="button" onClick={()=>setCrop({x:0,y:0,w:100,h:100})}>Reset crop</button></div>}
       <div className="received-editor-controls">
-        <div className="received-editor-control-row"><label>Crop left <b>{crop.x}%</b><input type="range" min="0" max="90" value={crop.x} onChange={e=>setCropValue("x",e.target.value)}/></label><label>Crop top <b>{crop.y}%</b><input type="range" min="0" max="90" value={crop.y} onChange={e=>setCropValue("y",e.target.value)}/></label></div>
-        <div className="received-editor-control-row"><label>Crop width <b>{crop.w}%</b><input type="range" min="10" max={100-crop.x} value={crop.w} onChange={e=>setCropValue("w",e.target.value)}/></label><label>Crop height <b>{crop.h}%</b><input type="range" min="10" max={100-crop.y} value={crop.h} onChange={e=>setCropValue("h",e.target.value)}/></label></div>
+        {pdf && <><div className="received-editor-control-row"><label>Crop left <b>{crop.x}%</b><input type="range" min="0" max="90" value={crop.x} onChange={e=>setCropValue("x",e.target.value)}/></label><label>Crop top <b>{crop.y}%</b><input type="range" min="0" max="90" value={crop.y} onChange={e=>setCropValue("y",e.target.value)}/></label></div>
+        <div className="received-editor-control-row"><label>Crop width <b>{crop.w}%</b><input type="range" min="10" max={100-crop.x} value={crop.w} onChange={e=>setCropValue("w",e.target.value)}/></label><label>Crop height <b>{crop.h}%</b><input type="range" min="10" max={100-crop.y} value={crop.h} onChange={e=>setCropValue("h",e.target.value)}/></label></div></>}
         {!pdf && <><label className="received-editor-range">Brightness <b>{brightness}%</b><input type="range" min="50" max="160" value={brightness} onChange={e=>setBrightness(Number(e.target.value))}/></label><label className="received-editor-range">Contrast <b>{contrast}%</b><input type="range" min="50" max="180" value={contrast} onChange={e=>setContrast(Number(e.target.value))}/></label><label className="received-editor-check"><input type="checkbox" checked={mono} onChange={e=>setMono(e.target.checked)}/> Black &amp; White</label></>}
         <div className="received-editor-control-row"><label>Paper size<select value={paper} onChange={e=>setPaper(e.target.value)}><option>A4</option><option>Letter</option><option>Original</option></select></label><label>Orientation<select value={orientation} onChange={e=>setOrientation(e.target.value)}><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label></div>
         <div className="received-editor-control-row"><div className="received-editor-copy-note">Copies: print dialog mein select karein</div><div className="received-editor-buttons"><button type="button" onClick={()=>setRotation(r=>(r+270)%360)}><RotateCcw size={16}/> Rotate left</button><button type="button" onClick={()=>setRotation(r=>(r+90)%360)}><RotateCw size={16}/> Rotate right</button><button type="button" onClick={()=>{setCrop({x:0,y:0,w:100,h:100});setRotation(0);setBrightness(100);setContrast(100);setMono(false)}}>Reset edits</button></div></div>
